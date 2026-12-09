@@ -1,0 +1,33 @@
+{
+  "scenario": "demo_5_compromis+isolement",
+  "modes": ["compromis", "isolement"],
+  "mesures": {"latence_ms": 227.93, "energie_J": 5492898.64, "cout_cloud": 828614.72, "usage_reseau": 197229.50, "tuples_bloques": 0, "tuples_perdus": 1539},
+  "appareils": [
+    {"nom": "cloud", "niveau": 0, "mips": 44800, "parent": null, "latence_lien_ms": 0.0, "energie_J": 3248469.31, "modules": ["stockage_dossier", "analyse_ecg"], "tuples_recus": 6803, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "hopital", "niveau": 1, "mips": 20000, "parent": "cloud", "latence_lien_ms": 100.0, "energie_J": 166866.60, "modules": [], "tuples_recus": 6619, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "service-0", "niveau": 2, "mips": 10000, "parent": "hopital", "latence_lien_ms": 4.0, "energie_J": 166866.60, "modules": [], "tuples_recus": 6622, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-0-0", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174098.28, "modules": ["collecte"], "tuples_recus": 3848, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-0-1", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174387.36, "modules": ["collecte"], "tuples_recus": 3853, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-0-2", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174534.06, "modules": ["collecte"], "tuples_recus": 3852, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-0-3", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174480.58, "modules": ["collecte"], "tuples_recus": 3840, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-0-4", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174382.67, "modules": ["collecte"], "tuples_recus": 3849, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "service-1", "niveau": 2, "mips": 10000, "parent": "hopital", "latence_lien_ms": 4.0, "energie_J": 166866.60, "modules": [], "tuples_recus": 3117, "tuples_bloques": 0, "tuples_perdus": 1539},
+    {"nom": "wearable-1-0", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174465.06, "modules": ["collecte"], "tuples_recus": 3856, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-1-1", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174391.66, "modules": ["collecte"], "tuples_recus": 3851, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-1-2", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174410.03, "modules": ["collecte"], "tuples_recus": 3845, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-1-3", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174310.10, "modules": ["collecte"], "tuples_recus": 3853, "tuples_bloques": 0, "tuples_perdus": 0},
+    {"nom": "wearable-1-4", "niveau": 3, "mips": 1000, "parent": "service-0", "latence_lien_ms": 2.0, "energie_J": 174369.71, "modules": ["collecte"], "tuples_recus": 3859, "tuples_bloques": 0, "tuples_perdus": 0}
+  ],
+  "capteurs": [
+    {"nom": "capteur-ecg-0-0", "type": "ECG", "appareil": "wearable-0-0", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-0-1", "type": "ECG", "appareil": "wearable-0-1", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-0-2", "type": "ECG", "appareil": "wearable-0-2", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-0-3", "type": "ECG", "appareil": "wearable-0-3", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-0-4", "type": "ECG", "appareil": "wearable-0-4", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-1-0", "type": "ECG", "appareil": "wearable-1-0", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-1-1", "type": "ECG", "appareil": "wearable-1-1", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-1-2", "type": "ECG", "appareil": "wearable-1-2", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-1-3", "type": "ECG", "appareil": "wearable-1-3", "intervalle_ms": 5.0, "malveillant": false},
+    {"nom": "capteur-ecg-1-4", "type": "ECG", "appareil": "wearable-1-4", "intervalle_ms": 5.0, "malveillant": false}
+  ]
+}
