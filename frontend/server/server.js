@@ -11,8 +11,22 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(fs.readFileSync(path.join(here, "config.json"), "utf8"));
 const MOCK = process.env.MOCK === "1";
-const ATTAQUES = ["ddos", "compromis", "spoofing", "lien", "epuisement"];
-const DEFENSES = ["chiffrement", "auth", "confiance", "detection", "secours", "limitation", "isolement"];
+
+// Modes acceptes (doivent correspondre a ScenarioBase.java et a web/src/attacks.js)
+const ATTAQUES = [
+  "ddos", "ddos_bas", "low_slow", "lien", "epuisement", "sat_cloud",        // disponibilite
+  "mitm", "ecoute",                                                          // confidentialite
+  "spoofing", "falsification_ecg", "falsification", "rejeu", "byzantine",    // integrite
+  "compromis", "propagation",                                                // resilience
+  "sybil", "acces",                                                          // authentification
+  "rafale",                                                                  // faux positifs
+];
+const DEFENSES = [
+  "chiffrement", "auth", "confiance", "detection", "secours", "limitation", "isolement",
+  "seuil_agrege", "seuil_long", "seuil_adaptatif", "archivage_local",
+  "aesgcm", "tls", "hmac", "nonce", "validation", "gestion_confiance",
+  "segmentation", "identite_unique", "certificats", "rbac",
+];
 const VALID = new Set([...ATTAQUES, ...DEFENSES]);
 
 const app = express();
@@ -123,7 +137,7 @@ app.post("/api/run", (req, res) => {
   setTimeout(async () => {
     const warn = nettoyerCsv();
     if (warn) emit(run, "stderr", warn);
-    else emit(run, "info", "resultats.csv supprime (il sera recree avec l'en-tete a 13 colonnes)");
+    else emit(run, "info", "resultats.csv supprime (il sera recree avec l'en-tete a jour)");
     if (MOCK) { emit(run, "cmd", `java projet.fogsec.ScenarioBase ${name} ${modes.join(",")}`); return mock(run, name, modes); }
 
     const setup = await resolveJava(run);
@@ -154,31 +168,84 @@ app.get("/api/info", (_req, res) => res.json({ mock: MOCK, nbServices: cfg.nbSer
 app.post("/api/reset", (_req, res) => res.json({ error: nettoyerCsv() }));
 
 // ---- Mode repetition : PAS de vraie simulation, valeurs illustratives (badge visible dans l'UI) ----
+// Defense qui "neutralise" chaque attaque (au moins une des listees suffit)
+const DEF_DE = {
+  ddos: ["detection"], compromis: ["isolement"], spoofing: ["auth"], lien: ["secours"], epuisement: ["limitation"],
+  ddos_bas: ["seuil_agrege"], low_slow: ["seuil_long"], sat_cloud: ["archivage_local"],
+  mitm: ["aesgcm", "chiffrement", "tls"], ecoute: ["tls", "aesgcm", "chiffrement"],
+  falsification_ecg: ["hmac"], falsification: ["hmac"], rejeu: ["nonce"],
+  byzantine: ["validation", "gestion_confiance"], propagation: ["segmentation", "isolement"],
+  sybil: ["identite_unique", "certificats"], acces: ["rbac"], rafale: ["seuil_adaptatif"],
+};
+
 function mock(run, name, modes) {
   const has = (m) => modes.includes(m);
+  const prot = (a) => has(a) && DEF_DE[a].some(has);          // attaque presente ET defendue
   const S = cfg.nbServices, P = cfg.nbPatientsParService;
+  const iso = has("isolement"), seg = has("segmentation");
+  const compromisActif = has("compromis") || has("propagation");
+  const flood0 = prot("ddos") || prot("ddos_bas") || prot("low_slow") || prot("sybil");
   const dev = [
-    { nom: "cloud", niveau: 0, mips: 44800, parent: null, latence_lien_ms: 0, energie_J: 0, modules: ["stockage_dossier"], tuples_recus: 0, tuples_bloques: 0, tuples_perdus: 0 },
-    { nom: "hopital", niveau: 1, mips: 20000, parent: "cloud", latence_lien_ms: 100, energie_J: 0, modules: has("confiance") ? ["analyse_ecg"] : [], tuples_recus: 0, tuples_bloques: 0, tuples_perdus: 0 },
+    { nom: "cloud", niveau: 0, mips: 44800, parent: null, latence_lien_ms: 0, energie_J: 0, modules: has("archivage_local") ? [] : ["stockage_dossier"], tuples_recus: 0, tuples_bloques: 0, tuples_perdus: 0 },
+    { nom: "hopital", niveau: 1, mips: 20000, parent: "cloud", latence_lien_ms: 100, energie_J: 0, modules: has("confiance") || has("archivage_local") ? ["analyse_ecg"] : [], tuples_recus: 0, tuples_bloques: prot("acces") ? 485 : 0, tuples_perdus: has("propagation") && !iso ? 700 : 0, compromis: has("propagation") && !iso },
   ];
   const sens = [];
   for (let s = 0; s < S; s++) {
-    const bloque = has("detection") && has("ddos") && s === 0 ? 480 : 0;
-    const perdu = has("compromis") && !has("isolement") && s === S - 1 ? 900 : 0;
-    dev.push({ nom: `service-${s}`, niveau: 2, mips: 10000, parent: "hopital", latence_lien_ms: 4, energie_J: 0, modules: has("confiance") ? [] : ["collecte", "analyse_ecg"], tuples_recus: 1200, tuples_bloques: bloque, tuples_perdus: perdu });
+    const derniere = s === S - 1;
+    const bloque = flood0 && s === 0 ? 480 : 0;
+    const touche = (compromisActif && derniere) || (has("propagation") && !iso && !seg);
+    const perdu = touche && !(has("compromis") && iso && derniere) ? 900 : 0;
+    dev.push({ nom: `service-${s}`, niveau: 2, mips: 10000, parent: "hopital", latence_lien_ms: 4, energie_J: 0, modules: has("confiance") || has("archivage_local") ? [] : ["collecte", "analyse_ecg"], tuples_recus: 1200, tuples_bloques: bloque, tuples_perdus: perdu, compromis: touche && perdu > 0, byzantin: has("byzantine") && derniere });
     for (let p = 0; p < P; p++) {
-      const parent = has("compromis") && has("isolement") && s === S - 1 && S > 1 ? "service-0" : `service-${s}`;
-      const bl = has("limitation") && has("epuisement") && s === 0 && p === 0 ? 300 : 0;
+      const parent = compromisActif && iso && derniere && S > 1 ? "service-0" : `service-${s}`;
+      const bl = (has("limitation") && has("epuisement") && s === 0 && p === 0) || (prot("rejeu") && s === 0 && p === 0) ? 300 : 0;
       dev.push({ nom: `wearable-${s}-${p}`, niveau: 3, mips: 1000, parent, latence_lien_ms: s === 0 && has("lien") ? (has("secours") ? 10 : 50) : 2, energie_J: 0, modules: [], tuples_recus: 300, tuples_bloques: bl, tuples_perdus: 0 });
     }
-    if (s === 0 && has("ddos")) for (let a = 0; a < 5; a++) sens.push({ nom: `attaquant-${a}`, type: "FLOOD", appareil: "service-0", intervalle_ms: 1, malveillant: true });
+    const add = (n, type, appareil, ms, prefix) => { if (s === 0) for (let a = 0; a < n; a++) sens.push({ nom: `${prefix}-${a}`, type: type.replace("{i}", a), appareil, intervalle_ms: ms, malveillant: true }); };
+    if (has("ddos")) add(5, "FLOOD", "service-0", 1, "attaquant");
+    if (has("ddos_bas")) add(5, "FLOOD_{i}", "service-0", 4, "attaquant-bas");
+    if (has("low_slow")) add(5, "FLOOD_LS", "service-0", 18, "lowslow");
+    if (has("sybil")) add(5, "SYBIL", "service-0", 5, "sybil");
   }
   if (has("spoofing")) for (let a = 0; a < 5; a++) sens.push({ nom: `faux-${a}`, type: has("auth") ? "ECG_FAUX" : "ECG", appareil: `wearable-0-${a % P}`, intervalle_ms: 5, malveillant: true });
   if (has("epuisement")) for (let a = 0; a < 5; a++) sens.push({ nom: `epuiseur-${a}`, type: "FLOODW", appareil: "wearable-0-0", intervalle_ms: 2, malveillant: true });
+  if (has("rejeu")) for (let a = 0; a < 5; a++) sens.push({ nom: `rejeu-${a}`, type: "REJEU", appareil: "wearable-0-0", intervalle_ms: 10, malveillant: true });
+  if (has("sat_cloud")) for (let a = 0; a < 5; a++) sens.push({ nom: `flood-cloud-${a}`, type: "FLOODC", appareil: "hopital", intervalle_ms: 1, malveillant: true });
+  if (has("acces")) for (let a = 0; a < 5; a++) sens.push({ nom: `intrus-${a}`, type: "ACCES", appareil: "hopital", intervalle_ms: 20, malveillant: true });
+
   const att = modes.filter((m) => ATTAQUES.includes(m)).length;
-  const prot = modes.filter((m) => DEFENSES.includes(m)).length;
-  const lat = 27 + att * (prot ? 6 : 90);
-  const topo = { scenario: name, modes, mesures: { latence_ms: lat, energie_J: 1000 + att * (prot ? 40 : 300), cout_cloud: 12, usage_reseau: 0.4, tuples_bloques: dev.reduce((a, d) => a + d.tuples_bloques, 0), tuples_perdus: dev.reduce((a, d) => a + d.tuples_perdus, 0) }, appareils: dev, capteurs: sens };
+  const nbProt = modes.filter((m) => ATTAQUES.includes(m) && prot(m)).length;
+  const lat = 27 + (att - nbProt) * 90 + nbProt * 6;
+  const enc = has("chiffrement") || has("aesgcm") || has("tls");
+  const nbCompromis = has("propagation") ? (iso ? 1 : seg ? 2 : S + 1) : has("compromis") ? 1 : 0;
+  const mesures = {
+    latence_ms: lat,
+    energie_J: 1000 + att * (nbProt ? 40 : 300),
+    cout_cloud: 12,
+    usage_reseau: 0.4,
+    tuples_bloques: dev.reduce((a, d) => a + d.tuples_bloques, 0),
+    tuples_perdus: dev.reduce((a, d) => a + d.tuples_perdus, 0),
+    tuples_inspectes: 0, tuples_retardes: 0,
+    noeuds_compromis: nbCompromis,
+    donnees_lisibles: has("mitm") && !enc ? 4906 : 0,
+    paquets_ecoutes: has("ecoute") && !enc ? 17405 : 0,
+    alertes_fausses: has("falsification") && !has("hmac") ? 1400 : 0,
+    alertes_manquees: has("falsification") && !has("hmac") ? 1400 : 0,
+    falsifications_detectees: (has("falsification") || has("falsification_ecg")) && has("hmac") ? 2800 : 0,
+    ecg_corrompus: has("falsification_ecg") && !has("hmac") ? 190 : 0,
+    rejeux_detectes: has("rejeu") && has("nonce") ? 970 : 0,
+    rejeux_acceptes: has("rejeu") && !has("nonce") ? 970 : 0,
+    resultats_faux: has("byzantine") && !has("validation") ? (has("gestion_confiance") ? 15 : 4200) : 0,
+    byzantins_detectes: has("byzantine") && has("validation") ? 4243 : 0,
+    noeuds_exclus: has("byzantine") && has("gestion_confiance") ? 5 : 0,
+    sybil_acceptes: has("sybil") && !prot("sybil") ? 4600 : 0,
+    sybil_bloques: prot("sybil") ? 1945 : 0,
+    acces_accordes: has("acces") && !has("rbac") ? 485 : 0,
+    acces_refuses: has("acces") && has("rbac") ? 485 : 0,
+    latence_archivage_ms: has("sat_cloud") && !has("archivage_local") ? 1850 : 0.01,
+    fpr: has("rafale") ? (has("seuil_adaptatif") ? 0 : 0.31) : 0,
+  };
+  const topo = { scenario: name, modes, mesures, appareils: dev, capteurs: sens };
   fs.mkdirSync(resDir(), { recursive: true });
   fs.writeFileSync(path.join(resDir(), `topologie_${name}.json`), JSON.stringify(topo));
   const lines = ["[MOCK] valeurs illustratives, pas de simulation reelle", `Scenario : ${name}  modes = [${modes.join(", ")}]`, "Simulation en cours...",

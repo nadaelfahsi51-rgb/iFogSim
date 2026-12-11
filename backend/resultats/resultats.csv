@@ -1,0 +1,2 @@
+scenario;modes;patients;ecg_ms;calcul_donnees_MI;latence_ms;energie_J;cout_cloud;usage_reseau;tuples_bloques;tuples_perdus;tuples_inspectes;tuples_retardes;noeuds_compromis;donnees_lisibles;paquets_ecoutes;alertes_fausses;alertes_manquees;falsifications_detectees;ecg_corrompus;rejeux_detectes;rejeux_acceptes;resultats_faux;byzantins_detectes;noeuds_exclus;sybil_acceptes;sybil_bloques;acces_accordes;acces_refuses;latence_archivage_ms;fpr
+demo_9_spoofing+auth;spoofing+auth;10;5,0;20000;238,95;5497852,47;828425,41;212204,85;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0,01;0,0000

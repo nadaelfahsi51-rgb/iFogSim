@@ -1,10 +1,11 @@
 {
   "_aide": "Mets seulement javaCwd (dossier racine de ton projet iFogSim). Le serveur trouve tout seul ScenarioBase et les jars, et compile ScenarioBase.java si besoin (JDK requis).",
-  "javaCwd": "C:/Users/salma/iFogSim",
+  "javaCwd": "C:/Users/leno/projets/travail-binome/backend",
   "javaBin": "java",
   "classpath": [
     "bin",
-    "lib/*"
+    "jars/*",
+    "jars/commons-math3-3.5/*"
   ],
   "mainClass": "projet.fogsec.ScenarioBase",
   "nbServices": 2,

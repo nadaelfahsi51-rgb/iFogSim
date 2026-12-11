@@ -3,9 +3,20 @@ package projet.fogsec;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.PrintWriter;
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 
-import org.cloudbus.cloudsim.Host;
 import org.cloudbus.cloudsim.Log;
 import org.cloudbus.cloudsim.Pe;
 import org.cloudbus.cloudsim.Storage;
@@ -15,7 +26,6 @@ import org.cloudbus.cloudsim.power.PowerHost;
 import org.cloudbus.cloudsim.provisioners.RamProvisionerSimple;
 import org.cloudbus.cloudsim.sdn.overbooking.BwProvisionerOverbooking;
 import org.cloudbus.cloudsim.sdn.overbooking.PeProvisionerOverbooking;
-import org.fog.application.AppEdge;
 import org.fog.application.AppLoop;
 import org.fog.application.Application;
 import org.fog.application.selectivity.FractionalSelectivity;
@@ -39,73 +49,129 @@ import org.fog.utils.TimeKeeper;
 import org.fog.utils.distribution.DeterministicDistribution;
 
 /**
- * Scenario hopital connecte, avec modes de securite et d'attaque.
+ * Scenario iFogSim : hopital connecte (cloud / hopital / services / wearables).
  *
- * Arguments (tous facultatifs, dans cet ordre) :
- *   nbServices nbPatientsParService ecgIntervalMs calculDonnees nomScenario modes
+ * ATTAQUES (modes)
+ *   Disponibilite   : ddos, ddos_bas, low_slow, epuisement, lien, sat_cloud, rafale (faux positifs)
+ *   Confidentialite : mitm, ecoute
+ *   Integrite       : spoofing, falsification (alertes), falsification_ecg, rejeu, byzantine
+ *   Resilience      : compromis, propagation
+ *   Authentification: sybil, acces (acces non autorise)
  *
- * "modes" = liste separee par des virgules, parmi :
- *   defenses : chiffrement, auth, confiance, detection, secours, limitation, isolement
- *   attaques : ddos, compromis, spoofing, lien, epuisement
- * Defense associee a chaque attaque :
- *   ddos -> detection | spoofing -> auth | lien -> secours (avec lien)
- *   epuisement -> limitation | compromis -> isolement (avec compromis)
- * Exemple : 2 5 5 20000 ddos_detection ddos,detection
- * nomScenario = "auto" -> nom construit a partir des modes ("base" si aucun mode).
+ * DEFENSES (modes)
+ *   detection (seuil individuel), seuil_agrege, seuil_long, seuil_adaptatif, limitation, secours,
+ *   archivage_local, aesgcm / chiffrement, tls, auth, hmac, nonce, validation, gestion_confiance,
+ *   isolement, segmentation, identite_unique, certificats, rbac, confiance (placement)
  */
 public class ScenarioBase {
 
-    // ---- Parametres de la simulation ----
+    // ---------------- parametres generaux ----------------
     static int nbServices = 2;
     static int nbPatientsParService = 5;
-    static double ecgIntervalMs = 20;
-    static double dureeSimulationMs = 2000;
-    static long calculDonnees = 20000;
+    static double ecgIntervalMs = 20.0;
+    static double dureeSimulationMs = 2000.0;
+    static long calculDonnees = 20000L;
     static String nomScenario = "auto";
-    static Set<String> modes = new LinkedHashSet<String>();
+    static Set<String> modes = new LinkedHashSet<>();
 
-    // ---- Hypotheses de securite (A JUSTIFIER DANS LE RAPPORT, iFogSim ne les fournit pas) ----
-    static double CHIFFR_SURCOUT_MI = 0.30;      // +30 % de calcul par tuple chiffre
-    static double CHIFFR_SURCOUT_OCTETS = 0.20;  // +20 % d'octets (IV, padding, tag)
-    static double AUTH_SURCOUT_MI = 0.15;        // +15 % de calcul (signature / verification)
-    static double AUTH_SURCOUT_OCTETS = 0.10;    // +10 % d'octets (signature)
-    static double AUTH_VERIF_MI = 200;           // cout de rejet d'un tuple non authentifie
+    // ---------------- surcouts des defenses (a justifier par des articles) ----------------
+    static double CHIFFR_SURCOUT_MI = 0.3;        // AES-GCM
+    static double CHIFFR_SURCOUT_OCTETS = 0.2;
+    static double TLS_SURCOUT_MI = 0.15;          // chiffrement de liaison
+    static double TLS_SURCOUT_OCTETS = 0.15;
+    static double AUTH_SURCOUT_MI = 0.15;         // auth / HMAC / certificats
+    static double AUTH_SURCOUT_OCTETS = 0.1;
+    static double AUTH_VERIF_MI = 200.0;
+    static double NONCE_SURCOUT_MI = 0.05;
+    static double IDENTITE_SURCOUT_MI = 0.05;
+    static double RBAC_SURCOUT_MI = 0.03;
+    static double VALIDATION_SURCOUT_MI = 0.25;   // calcul redondant pour valider les resultats
 
-    // ---- Parametres des attaques ----
-    static int nbAttaquants = 5;                 // ddos, spoofing, epuisement
-    static double ddosIntervalMs = 1;            // un tuple malveillant toutes les 1 ms
-    static double fauxIntervalMs = 5;            // faux capteurs (spoofing)
-    static double epuisementIntervalMs = 2;      // flood sur un wearable
-    static double probPerteCompromis = 0.5;      // un noeud compromis perd 50 % des tuples
-    static double latenceLienAttaque = 50;       // ms, lien wearable->passerelle degrade (attaque "lien")
-    static double latenceLienSecours = 10;       // ms, lien de secours (defense "secours")
+    // ---------------- attaques existantes ----------------
+    static int nbAttaquants = 5;
+    static double ddosIntervalMs = 1.0;
+    static double fauxIntervalMs = 5.0;
+    static double epuisementIntervalMs = 2.0;
+    static double probPerteCompromis = 0.5;
+    static double latenceLienAttaque = 50.0;
+    static double latenceLienSecours = 10.0;
 
-    // ---- Parametres de la detection par seuil ----
-    static double detectionFenetreMs = 200;
-    static double detectionSeuil = 60;           // tuples / fenetre / appareil source
-    static double detectionMI = 2;               // cout d'inspection d'un tuple
+    // ---------------- attaques ajoutees ----------------
+    static double ddosBasIntervalMs = 4.0;        // 5 flux x 50 tuples/200 ms : chacun sous le seuil
+    static double lowSlowIntervalMs = 3.6;        // total ~55 tuples/200 ms : sous le seuil par type
+    static double propagationDelaiMs = 500.0;
+    static double probFalsification = 0.1;        // alertes modifiees
+    static double probFalsificationEcg = 0.05;    // echantillons ECG modifies
+    static double rejeuIntervalMs = 10.0;
+    static double floodCloudIntervalMs = 1.0;
+    static double floodCloudMI = 5000.0;
+    static double rafaleFacteur = 1.0;
+    static double probByzantin = 0.3;             // resultats faux renvoyes par un noeud byzantin
+    static int seuilConfiance = 3;                // erreurs avant exclusion d'un noeud
+    static double sybilIntervalMs = 5.0;
+    static double accesIntervalMs = 20.0;
 
-    // ---- Modele de saturation (iFogSim ne gere pas de file d'attente : on l'ajoute) ----
-    // Un noeud qui recoit plus de tuples que margeSaturation x son trafic legitime les traite avec retard.
+    // ---------------- detection ----------------
+    static double detectionFenetreMs = 200.0;
+    static double detectionSeuil = 60.0;
+    static double detectionMI = 2.0;
+    static double margeAgrege = 1.5;
+    static double margeAdaptative = 2.5;
+    static double fenetreLongueMs = 1000.0;       // seuil_long : detecte les attaques "low and slow"
+    static double seuilLong = 120.0;
+
+    // ---------------- modele de saturation ----------------
     static double margeSaturation = 2.0;
-    static double fenetreSaturationMs = 100;
-    static double retardMaxMs = 2000;
+    static double fenetreSaturationMs = 100.0;
+    static double retardMaxMs = 2000.0;
 
-    // ---- Elements de la simulation ----
-    static List<FogDevice> fogDevices = new ArrayList<FogDevice>();
-    static List<Sensor> sensors = new ArrayList<Sensor>();
-    static List<Sensor> capteursLegitimes = new ArrayList<Sensor>();   // utilises pour le placement
-    static List<Actuator> actuators = new ArrayList<Actuator>();
-    static List<String[]> infoCapteurs = new ArrayList<String[]>();
-    static Map<String, Long> mipsParNoeud = new HashMap<String, Long>();
-    static Map<String, Double> latenceParNoeud = new HashMap<String, Double>();
-    static FogDevice cloud;
+    static final Set<String> SRC_LEGITIMES = new HashSet<>(List.of("ECG", "collecte", "analyse_ecg"));
+
+    /** Compteurs de securite agreges sur tous les noeuds (ordre = ordre des colonnes CSV). */
+    static final String[] METRIQUES_SECU = {
+            "donnees_lisibles", "paquets_ecoutes", "alertes_fausses", "alertes_manquees",
+            "falsifications_detectees", "ecg_corrompus", "rejeux_detectes", "rejeux_acceptes",
+            "resultats_faux", "byzantins_detectes", "noeuds_exclus", "sybil_acceptes", "sybil_bloques",
+            "acces_accordes", "acces_refuses"
+    };
+    static final Set<String> DECIMALES = new HashSet<>(List.of(
+            "latence_ms", "energie_J", "cout_cloud", "usage_reseau", "latence_archivage_ms", "fpr"));
+
+    // ---------------- etat ----------------
+    static List<FogDevice> fogDevices = new ArrayList<>();
+    static List<Sensor> sensors = new ArrayList<>();
+    static List<Sensor> capteursLegitimes = new ArrayList<>();
+    static List<Actuator> actuators = new ArrayList<>();
+    static List<String[]> infoCapteurs = new ArrayList<>();
+    static Map<String, Long> mipsParNoeud = new HashMap<>();
+    static Map<String, Double> latenceParNoeud = new HashMap<>();
+    static FogDeviceSecurise cloud;
     static AppLoop boucle;
+    static AppLoop boucleArchivage;
     static int userId;
     static String appId = "hopital";
 
-    static boolean actif(String mode) { return modes.contains(mode); }
+    static boolean actif(String mode) {
+        return modes.contains(mode);
+    }
 
+    static boolean compromisActif() {
+        return actif("compromis") || actif("propagation");
+    }
+
+    /** Les communications sont chiffrees (AES-GCM applicatif ou chiffrement de liaison). */
+    static boolean chiffre() {
+        return actif("chiffrement") || actif("aesgcm") || actif("tls");
+    }
+
+    /** Les identites sont verifiees (identite unique ou certificats). */
+    static boolean identiteVerifiee() {
+        return actif("identite_unique") || actif("certificats");
+    }
+
+    // =====================================================================
+    // main
+    // =====================================================================
     public static void main(String[] args) {
         if (args.length >= 1) nbServices = Integer.parseInt(args[0]);
         if (args.length >= 2) nbPatientsParService = Integer.parseInt(args[1]);
@@ -113,7 +179,9 @@ public class ScenarioBase {
         if (args.length >= 4) calculDonnees = Long.parseLong(args[3]);
         if (args.length >= 5) nomScenario = args[4];
         if (args.length >= 6) {
-            for (String m : args[5].split(",")) if (!m.trim().isEmpty()) modes.add(m.trim().toLowerCase());
+            for (String m : args[5].split(",")) {
+                if (!m.trim().isEmpty()) modes.add(m.trim().toLowerCase());
+            }
         }
         if (nomScenario.equals("auto")) {
             nomScenario = modes.isEmpty() ? "base" : String.join("+", modes);
@@ -123,32 +191,27 @@ public class ScenarioBase {
             Log.disable();
             Config.MAX_SIMULATION_TIME = (int) dureeSimulationMs;
             CloudSim.init(1, Calendar.getInstance(), false);
-
             FogBroker broker = new FogBroker("broker");
             userId = broker.getId();
 
             Application application = creerApplication(appId, userId);
             application.setUserId(userId);
-
             creerInfrastructure();
 
-            ModuleMapping moduleMapping = ModuleMapping.createModuleMapping();
-            moduleMapping.addModuleToDevice("stockage_dossier", "cloud");
-            if (actif("confiance")) {
-                // placement de confiance : l'analyse ne tourne plus sur les passerelles (non fiables)
-                moduleMapping.addModuleToDevice("analyse_ecg", "hopital");
-            }
+            ModuleMapping mapping = ModuleMapping.createModuleMapping();
+            mapping.addModuleToDevice("stockage_dossier", actif("archivage_local") ? "hopital" : "cloud");
+            if (actif("sat_cloud")) mapping.addModuleToDevice("api_cloud", "cloud");
+            // "archivage_local" = traitement local Fog : l'analyse quitte aussi le cloud sature
+            if (actif("confiance") || actif("archivage_local")) mapping.addModuleToDevice("analyse_ecg", "hopital");
 
             Controller controller = new Controller("master-controller", fogDevices, sensors, actuators);
-            // Le placement est calcule sur le trafic LEGITIME : une attaque ne doit pas deplacer les modules
             controller.submitApplication(application, 0,
-                    new ModulePlacementEdgewards(fogDevices, capteursLegitimes, actuators, application, moduleMapping));
+                    new ModulePlacementEdgewards(fogDevices, capteursLegitimes, actuators, application, mapping));
             ajouterAretesAttaque(application);
 
-            // iFogSim appelle System.exit(0) a la fin : on exporte juste avant l'arret
             Runtime.getRuntime().addShutdownHook(new Thread() {
                 public void run() {
-                    exporterMesures();
+                    ScenarioBase.exporterMesures();
                 }
             });
 
@@ -161,238 +224,213 @@ public class ScenarioBase {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Noeud fog avec comportements de securite (perte, detection)
-    // ------------------------------------------------------------------
-    static class FogDeviceSecurise extends FogDevice {
-        double probPerte = 0;
-        boolean detection = false;
-        double mips, busyPower, idlePower;
-        double tauxLegitime = 0;   // tuples/s attendus en fonctionnement normal (0 = pas de saturation)
-        int tuplesRecus = 0, tuplesPerdus = 0, tuplesBloques = 0, tuplesInspectes = 0, tuplesRetardes = 0;
-        private final ArrayDeque<Double> arrivees = new ArrayDeque<Double>();
-        private final Set<Integer> retardes = new HashSet<Integer>();
-        private final Random hasard = new Random(42);
-        private final Map<String, Integer> compteurs = new HashMap<String, Integer>();
-        private final Set<String> bannis = new HashSet<String>();
-        private double debutFenetre = 0;
-
-        FogDeviceSecurise(String name, FogDeviceCharacteristics c, AppModuleAllocationPolicy p,
-                          List<Storage> s, double sched, double up, double down, double lat, double rate)
-                throws Exception {
-            super(name, c, p, s, sched, up, down, lat, rate);
-        }
-
-        @Override
-        protected void processTupleArrival(SimEvent ev) {
-            Tuple t = (Tuple) ev.getData();
-            // tuple deja retarde par la saturation : il revient, on le traite normalement
-            if (retardes.remove(t.getCloudletId())) {
-                super.processTupleArrival(ev);
-                return;
-            }
-            if (t.getDirection() != Tuple.ACTUATOR) {
-                tuplesRecus++;
-                if (detection && t.getDirection() == Tuple.UP && t.getDestModuleName() != null) {
-                    tuplesInspectes++;
-                    // iFogSim ne retient pas l'appareil emetteur : on identifie la source par son nom
-                    String cle = t.getSrcModuleName();
-                    double maintenant = CloudSim.clock();
-                    if (maintenant - debutFenetre >= detectionFenetreMs) {
-                        compteurs.clear();
-                        debutFenetre = maintenant;
-                    }
-                    if (bannis.contains(cle)) { rejeter(ev); tuplesBloques++; return; }
-                    int c = compteurs.merge(cle, 1, Integer::sum);
-                    // les wearables d'une passerelle partagent le nom "collecte" : seuil agrege
-                    double seuil = cle.equals("collecte") ? detectionSeuil * nbPatientsParService : detectionSeuil;
-                    if (c > seuil) { bannis.add(cle); tuplesBloques++; rejeter(ev); return; }
-                }
-                if (probPerte > 0 && hasard.nextDouble() < probPerte) {
-                    tuplesPerdus++;
-                    rejeter(ev);
-                    return;
-                }
-            }
-            if (tauxLegitime > 0 && t.getDirection() == Tuple.UP && !"ECG_FAUX".equals(t.getTupleType())
-                    && appToModulesMap.containsKey(t.getAppId())
-                    && appToModulesMap.get(t.getAppId()).contains(t.getDestModuleName())) {
-                double maintenant = CloudSim.clock();
-                arrivees.addLast(maintenant);
-                while (!arrivees.isEmpty() && maintenant - arrivees.peekFirst() > fenetreSaturationMs)
-                    arrivees.removeFirst();
-                double capacite = Math.max(3, margeSaturation * tauxLegitime * fenetreSaturationMs / 1000.0);
-                int n = arrivees.size();
-                if (n > capacite) {
-                    double retard = Math.min(retardMaxMs, (n - capacite) / capacite * fenetreSaturationMs);
-                    retardes.add(t.getCloudletId());
-                    tuplesRetardes++;
-                    send(getId(), retard, FogEvents.TUPLE_ARRIVAL, t);
-                    return;
-                }
-            }
-            super.processTupleArrival(ev);
-        }
-
-        private void rejeter(SimEvent ev) {
-            // accuse de reception pour liberer le lien, mais le tuple est abandonne
-            send(ev.getSource(), CloudSim.getMinTimeBetweenEvents(), FogEvents.TUPLE_ACK);
-        }
-
-        List<String> modulesPlaces() {
-            List<String> l = new ArrayList<String>();
-            for (List<String> v : appToModulesMap.values()) l.addAll(v);
-            return l;
-        }
-
-        /** Energie de la detection, estimee hors simulateur (meme unite que iFogSim : W x ms). */
-        double energieDetection() {
-            return tuplesInspectes * detectionMI / mips * 1000.0 * (busyPower - idlePower);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Infrastructure : cloud -> hopital -> passerelles -> wearables (+ attaquants)
-    // ------------------------------------------------------------------
+    // =====================================================================
+    // infrastructure
+    // =====================================================================
     private static void creerInfrastructure() {
-        cloud = creerNoeud("cloud", 44800, 40000, 100, 10000, 0, 0.01, 16 * 103, 16 * 83.25);
+        cloud = creerNoeud("cloud", 44800L, 40000, 100L, 10000L, 0, 0.01, 1648.0, 1332.0);
         cloud.setParentId(-1);
+        if (actif("sat_cloud")) {
+            cloud.tauxLegitime = nbServices * nbPatientsParService * 0.9 * 1000.0 / ecgIntervalMs;
+        }
         fogDevices.add(cloud);
 
-        FogDeviceSecurise hopital = creerNoeud("hopital", 20000, 4000, 10000, 10000, 1, 0.0, 107.339, 83.4333);
+        // propagation : isolement stoppe tout ; segmentation protege les services mais pas l'hopital partage
+        boolean contagion = actif("propagation") && !actif("isolement");
+        boolean contagionServices = contagion && !actif("segmentation");
+
+        FogDeviceSecurise hopital = creerNoeud("hopital", 20000L, 4000, 10000L, 10000L, 1, 0.0, 107.339, 83.4333);
         hopital.setParentId(cloud.getId());
-        hopital.setUplinkLatency(100);
+        hopital.setUplinkLatency(100.0);
+        hopital.contagieux = contagion;
         fogDevices.add(hopital);
         latenceParNoeud.put("hopital", 100.0);
 
-        List<FogDeviceSecurise> wearables = new ArrayList<FogDeviceSecurise>();
-        List<FogDeviceSecurise> passerelles = new ArrayList<FogDeviceSecurise>();
+        List<FogDeviceSecurise> wearables = new ArrayList<>();
+        List<FogDeviceSecurise> services = new ArrayList<>();
 
         for (int s = 0; s < nbServices; s++) {
-            FogDeviceSecurise passerelle = creerNoeud("service-" + s, 10000, 4000, 10000, 10000, 2, 0.0, 107.339, 83.4333);
-            passerelle.setParentId(hopital.getId());
-            passerelle.setUplinkLatency(4);
-            latenceParNoeud.put(passerelle.getName(), 4.0);
-            passerelle.tauxLegitime = nbPatientsParService * 0.9 * 1000.0 / ecgIntervalMs;
-            if (actif("detection")) passerelle.detection = true;
-            if (s == nbServices - 1 && actif("compromis")) passerelle.probPerte = probPerteCompromis;
-            fogDevices.add(passerelle);
-            passerelles.add(passerelle);
+            FogDeviceSecurise service = creerNoeud("service-" + s, 10000L, 4000, 10000L, 10000L, 2, 0.0, 107.339, 83.4333);
+            service.setParentId(hopital.getId());
+            service.setUplinkLatency(4.0);
+            latenceParNoeud.put(service.getName(), 4.0);
+            service.tauxLegitime = nbPatientsParService * 0.9 * 1000.0 / ecgIntervalMs;
+            if (actif("detection")) service.detection = true;
+            if (actif("seuil_agrege")) service.agrege = true;
+            if (actif("seuil_long")) service.longue = true;
+            if (s == 0 && actif("mitm")) service.ecoute = true;
+            service.contagieux = contagionServices;
+            if (s == nbServices - 1 && compromisActif()) {
+                service.probPerte = probPerteCompromis;
+                service.compromis = true;
+            }
+            if (s == nbServices - 1 && actif("byzantine")) {
+                service.byzantin = true;
+            }
+            fogDevices.add(service);
+            services.add(service);
 
             for (int p = 0; p < nbPatientsParService; p++) {
-                String suffixe = s + "-" + p;
-                FogDeviceSecurise wearable = creerNoeud("wearable-" + suffixe, 1000, 1000, 10000, 270, 3, 0.0, 87.53, 82.44);
-                wearable.tauxLegitime = 1000.0 / ecgIntervalMs;
-                // limitation : le wearable bannit une source qui l'inonde de requetes
-                if (actif("limitation")) wearable.detection = true;
-                // isolement : les wearables de la passerelle compromise basculent sur la passerelle 0
-                FogDeviceSecurise parent = passerelle;
-                if (actif("compromis") && actif("isolement") && s == nbServices - 1 && nbServices > 1) {
-                    parent = passerelles.get(0);
-                    parent.tauxLegitime += 0.9 * 1000.0 / ecgIntervalMs;
+                String id = s + "-" + p;
+                FogDeviceSecurise w = creerNoeud("wearable-" + id, 1000L, 1000, 10000L, 270L, 3, 0.0, 87.53, 82.44);
+                w.tauxLegitime = 1000.0 / ecgIntervalMs;
+                if (actif("limitation")) w.detection = true;
+                if (s == 0 && actif("ecoute")) w.ecouteRadio = true;
+                w.parentByzantin = service.byzantin;
+
+                FogDeviceSecurise parent = service;
+                if (compromisActif() && actif("isolement") && s == nbServices - 1 && nbServices > 1) {
+                    parent = services.get(0);
+                    parent.tauxLegitime += 900.0 / ecgIntervalMs;
                 }
-                wearable.setParentId(parent.getId());
-                // attaque "lien" : le lien wearable -> passerelle du service 0 est degrade ;
-                // defense "secours" : un lien de secours limite la degradation
-                double latLien = 2;
-                if (s == 0 && actif("lien")) latLien = latenceLienAttaque;
-                if (s == 0 && actif("lien") && actif("secours")) latLien = latenceLienSecours;
-                wearable.setUplinkLatency(latLien);
-                latenceParNoeud.put(wearable.getName(), latLien);
-                fogDevices.add(wearable);
-                wearables.add(wearable);
+                w.setParentId(parent.getId());
 
-                ajouterCapteur("capteur-ecg-" + suffixe, "ECG", wearable, ecgIntervalMs);
+                double lat = 2.0;
+                if (s == 0 && actif("lien")) lat = latenceLienAttaque;
+                if (s == 0 && actif("lien") && actif("secours")) lat = latenceLienSecours;
+                w.setUplinkLatency(lat);
+                latenceParNoeud.put(w.getName(), lat);
+                fogDevices.add(w);
+                wearables.add(w);
 
-                Actuator alarme = new Actuator("alarme-" + suffixe, userId, appId, "ALARME");
-                alarme.setGatewayDeviceId(wearable.getId());
+                ajouterCapteur("capteur-ecg-" + id, "ECG", w, ecgIntervalMs);
+                if (actif("rafale")) {
+                    ajouterCapteur("capteur-ecg-rafale-" + id, "ECG", w, ecgIntervalMs / rafaleFacteur);
+                }
+                Actuator alarme = new Actuator("alarme-" + id, userId, appId, "ALARME");
+                alarme.setGatewayDeviceId(w.getId());
                 alarme.setLatency(1.0);
                 actuators.add(alarme);
             }
 
-            // DDoS : des capteurs malveillants branches directement sur la passerelle 0
             if (s == 0 && actif("ddos")) {
-                for (int a = 0; a < nbAttaquants; a++)
-                    ajouterCapteur("attaquant-" + a, "FLOOD", passerelle, ddosIntervalMs);
+                for (int i = 0; i < nbAttaquants; i++) {
+                    ajouterCapteur("attaquant-" + i, "FLOOD", service, ddosIntervalMs);
+                }
+            }
+            if (s == 0 && actif("ddos_bas")) {
+                for (int i = 0; i < nbAttaquants; i++) {
+                    ajouterCapteur("attaquant-bas-" + i, "FLOOD_" + i, service, ddosBasIntervalMs);
+                }
+            }
+            if (s == 0 && actif("low_slow")) {
+                // un SEUL type de tuple, debit total juste sous le seuil par type
+                for (int i = 0; i < nbAttaquants; i++) {
+                    ajouterCapteur("lowslow-" + i, "FLOOD_LS", service, lowSlowIntervalMs * nbAttaquants);
+                }
+            }
+            if (s == 0 && actif("sybil")) {
+                // fausses identites se faisant passer pour des appareils legitimes
+                for (int i = 0; i < nbAttaquants; i++) {
+                    ajouterCapteur("sybil-" + i, "SYBIL", service, sybilIntervalMs);
+                }
             }
         }
 
-        // Spoofing : de faux capteurs ECG repartis sur les wearables
         if (actif("spoofing")) {
             String type = actif("auth") ? "ECG_FAUX" : "ECG";
-            for (int a = 0; a < nbAttaquants; a++)
-                ajouterCapteur("faux-" + a, type, wearables.get(a % wearables.size()), fauxIntervalMs);
+            for (int i = 0; i < nbAttaquants; i++) {
+                ajouterCapteur("faux-" + i, type, wearables.get(i % wearables.size()), fauxIntervalMs);
+            }
         }
-        // Epuisement : un wearable est inonde de requetes pour vider sa batterie
         if (actif("epuisement")) {
-            for (int a = 0; a < nbAttaquants; a++)
-                ajouterCapteur("epuiseur-" + a, "FLOODW", wearables.get(0), epuisementIntervalMs);
+            for (int i = 0; i < nbAttaquants; i++) {
+                ajouterCapteur("epuiseur-" + i, "FLOODW", wearables.get(0), epuisementIntervalMs);
+            }
+        }
+        if (actif("rejeu")) {
+            for (int i = 0; i < nbAttaquants; i++) {
+                ajouterCapteur("rejeu-" + i, "REJEU", wearables.get(0), rejeuIntervalMs);
+            }
+        }
+        if (actif("sat_cloud")) {
+            for (int i = 0; i < nbAttaquants; i++) {
+                ajouterCapteur("flood-cloud-" + i, "FLOODC", hopital, floodCloudIntervalMs);
+            }
+        }
+        if (actif("acces")) {
+            // clients non autorises qui interrogent les dossiers patients
+            for (int i = 0; i < nbAttaquants; i++) {
+                ajouterCapteur("intrus-" + i, "ACCES", hopital, accesIntervalMs);
+            }
         }
     }
 
     private static void ajouterCapteur(String nom, String type, FogDevice passerelle, double intervalle) {
-        Sensor capteur = new Sensor(nom, type, userId, appId, new DeterministicDistribution(intervalle));
-        capteur.setGatewayDeviceId(passerelle.getId());
-        capteur.setLatency(1.0);
-        sensors.add(capteur);
-        if (type.equals("ECG") && nom.startsWith("capteur-ecg")) capteursLegitimes.add(capteur);
+        Sensor s = new Sensor(nom, type, userId, appId, new DeterministicDistribution(intervalle));
+        s.setGatewayDeviceId(passerelle.getId());
+        s.setLatency(1.0);
+        sensors.add(s);
+        if (type.equals("ECG") && nom.startsWith("capteur-ecg")) {
+            capteursLegitimes.add(s);
+        }
         infoCapteurs.add(new String[]{nom, type, passerelle.getName(), String.valueOf(intervalle)});
     }
 
-    private static FogDeviceSecurise creerNoeud(String nom, long mips, int ram, long upBw, long downBw, int niveau,
-                                                double ratePerMips, double busyPower, double idlePower) {
-        List<Pe> peList = new ArrayList<Pe>();
-        peList.add(new Pe(0, new PeProvisionerOverbooking(mips)));
-
+    private static FogDeviceSecurise creerNoeud(String nom, long mips, int ram, long bw, long uplinkBw,
+                                                int niveau, double ratePerMips, double busyPower, double idlePower) {
+        List<Pe> pes = new ArrayList<>();
+        pes.add(new Pe(0, new PeProvisionerOverbooking((double) mips)));
         int hostId = FogUtils.generateEntityId();
-        long storage = 1000000;
-        int bw = 10000;
-
-        PowerHost host = new PowerHost(hostId, new RamProvisionerSimple(ram), new BwProvisionerOverbooking(bw),
-                storage, peList, new StreamOperatorScheduler(peList), new FogLinearPowerModel(busyPower, idlePower));
-        List<Host> hostList = new ArrayList<Host>();
-        hostList.add(host);
-
-        FogDeviceCharacteristics caracteristiques = new FogDeviceCharacteristics(
-                "x86", "Linux", "Xen", host, 10.0, 3.0, 0.05, 0.001, 0.0);
-
-        FogDeviceSecurise appareil = null;
+        long storage = 1000000L;
+        int bandwidth = 10000;
+        PowerHost host = new PowerHost(hostId, new RamProvisionerSimple(ram),
+                new BwProvisionerOverbooking((long) bandwidth), storage, pes,
+                new StreamOperatorScheduler(pes), new FogLinearPowerModel(busyPower, idlePower));
+        List<PowerHost> hosts = new ArrayList<>();
+        hosts.add(host);
+        FogDeviceCharacteristics carac = new FogDeviceCharacteristics("x86", "Linux", "Xen", host,
+                10.0, 3.0, 0.05, 0.001, 0.0);
+        FogDeviceSecurise d = null;
         try {
-            appareil = new FogDeviceSecurise(nom, caracteristiques, new AppModuleAllocationPolicy(hostList),
-                    new LinkedList<Storage>(), 10, upBw, downBw, 0, ratePerMips);
+            d = new FogDeviceSecurise(nom, carac, new AppModuleAllocationPolicy(hosts), new LinkedList<Storage>(),
+                    10.0, (double) bw, (double) uplinkBw, 0.0, ratePerMips);
         } catch (Exception e) {
             e.printStackTrace();
         }
-        appareil.setLevel(niveau);
-        appareil.mips = mips;
-        appareil.busyPower = busyPower;
-        appareil.idlePower = idlePower;
+        d.setLevel(niveau);
+        d.mips = (double) mips;
+        d.busyPower = busyPower;
+        d.idlePower = idlePower;
         mipsParNoeud.put(nom, mips);
-        return appareil;
+        return d;
     }
 
-    // ------------------------------------------------------------------
-    // Application : modules, tuples, boucle mesuree
-    // ------------------------------------------------------------------
-    private static Application creerApplication(String id, int uid) {
-        Application app = Application.createApplication(id, uid);
-
+    // =====================================================================
+    // application
+    // =====================================================================
+    private static Application creerApplication(String id, int user) {
+        Application app = Application.createApplication(id, user);
         app.addAppModule("collecte", 10);
         app.addAppModule("analyse_ecg", 10);
         app.addAppModule("stockage_dossier", 10);
+        if (actif("sat_cloud")) app.addAppModule("api_cloud", 10);
 
-        // Facteurs de surcout selon les defenses actives
-        double fMi = 1.0, fOct = 1.0;
-        if (actif("chiffrement")) { fMi += CHIFFR_SURCOUT_MI; fOct += CHIFFR_SURCOUT_OCTETS; }
-        if (actif("auth"))        { fMi += AUTH_SURCOUT_MI;   fOct += AUTH_SURCOUT_OCTETS; }
+        double mi = 1.0;
+        double octets = 1.0;
+        if (actif("chiffrement") || actif("aesgcm")) {
+            mi += CHIFFR_SURCOUT_MI;
+            octets += CHIFFR_SURCOUT_OCTETS;
+        }
+        if (actif("tls")) {
+            mi += TLS_SURCOUT_MI;
+            octets += TLS_SURCOUT_OCTETS;
+        }
+        if (actif("auth") || actif("hmac") || actif("certificats")) {
+            mi += AUTH_SURCOUT_MI;
+            octets += AUTH_SURCOUT_OCTETS;
+        }
+        if (actif("nonce")) mi += NONCE_SURCOUT_MI;
+        if (actif("identite_unique")) mi += IDENTITE_SURCOUT_MI;
+        if (actif("rbac")) mi += RBAC_SURCOUT_MI;
+        // la validation des resultats double le calcul d'analyse (verification croisee)
+        double miAnalyse = mi + (actif("validation") ? VALIDATION_SURCOUT_MI : 0.0);
 
-        // source, destination, calcul (MI), taille (octets), type, sens, nature
-        app.addAppEdge("ECG", "collecte", 3000 * fMi, 500 * fOct, "ECG", Tuple.UP, AppEdge.SENSOR);
-        app.addAppEdge("collecte", "analyse_ecg", calculDonnees * fMi, 500 * fOct, "DONNEES", Tuple.UP, AppEdge.MODULE);
-        app.addAppEdge("analyse_ecg", "stockage_dossier", 100, 1000 * fMi, 1000 * fOct, "RESULTAT", Tuple.UP, AppEdge.MODULE);
-        app.addAppEdge("analyse_ecg", "collecte", 14 * fMi, 500 * fOct, "ALERTE", Tuple.DOWN, AppEdge.MODULE);
-        app.addAppEdge("collecte", "ALARME", 1000 * fMi, 500 * fOct, "NOTIFICATION", Tuple.DOWN, AppEdge.ACTUATOR);
-
+        app.addAppEdge("ECG", "collecte", 3000.0 * mi, 500.0 * octets, "ECG", 1, 1);
+        app.addAppEdge("collecte", "analyse_ecg", (double) calculDonnees * miAnalyse, 500.0 * octets, "DONNEES", 1, 3);
+        app.addAppEdge("analyse_ecg", "stockage_dossier", 100.0, 1000.0 * mi, 1000.0 * octets, "RESULTAT", 1, 3);
+        app.addAppEdge("analyse_ecg", "collecte", 14.0 * mi, 500.0 * octets, "ALERTE", 2, 3);
+        app.addAppEdge("collecte", "ALARME", 1000.0 * mi, 500.0 * octets, "NOTIFICATION", 2, 2);
         app.addTupleMapping("collecte", "ECG", "DONNEES", new FractionalSelectivity(0.9));
         app.addTupleMapping("analyse_ecg", "DONNEES", "ALERTE", new FractionalSelectivity(1.0));
         app.addTupleMapping("collecte", "ALERTE", "NOTIFICATION", new FractionalSelectivity(1.0));
@@ -404,119 +442,197 @@ public class ScenarioBase {
             add("collecte");
             add("ALARME");
         }});
-        List<AppLoop> boucles = new ArrayList<AppLoop>();
-        boucles.add(boucle);
-        app.setLoops(boucles);
-
+        boucleArchivage = new AppLoop(new ArrayList<String>() {{
+            add("analyse_ecg");
+            add("stockage_dossier");
+        }});
+        List<AppLoop> loops = new ArrayList<>();
+        loops.add(boucle);
+        loops.add(boucleArchivage);
+        app.setLoops(loops);
         return app;
     }
 
-    /** Tuples d'attaque : aucun mapping de sortie, ils ne font que consommer des ressources. */
     private static void ajouterAretesAttaque(Application app) {
-        if (actif("ddos"))
-            app.addAppEdge("FLOOD", "analyse_ecg", calculDonnees, 500, "FLOOD", Tuple.UP, AppEdge.SENSOR);
-        if (actif("epuisement"))
-            app.addAppEdge("FLOODW", "collecte", 3000, 500, "FLOODW", Tuple.UP, AppEdge.SENSOR);
-        // Spoofing avec authentification : le faux tuple est rejete apres verification
-        if (actif("spoofing") && actif("auth"))
-            app.addAppEdge("ECG_FAUX", "collecte", AUTH_VERIF_MI, 500, "ECG_FAUX", Tuple.UP, AppEdge.SENSOR);
+        if (actif("ddos")) {
+            app.addAppEdge("FLOOD", "analyse_ecg", (double) calculDonnees, 500.0, "FLOOD", 1, 1);
+        }
+        if (actif("ddos_bas")) {
+            for (int i = 0; i < nbAttaquants; i++) {
+                app.addAppEdge("FLOOD_" + i, "analyse_ecg", (double) calculDonnees, 500.0, "FLOOD_" + i, 1, 1);
+            }
+        }
+        if (actif("low_slow")) {
+            app.addAppEdge("FLOOD_LS", "analyse_ecg", (double) calculDonnees, 500.0, "FLOOD_LS", 1, 1);
+        }
+        if (actif("epuisement")) {
+            app.addAppEdge("FLOODW", "collecte", 3000.0, 500.0, "FLOODW", 1, 1);
+        }
+        if (actif("spoofing") && actif("auth")) {
+            app.addAppEdge("ECG_FAUX", "collecte", AUTH_VERIF_MI, 500.0, "ECG_FAUX", 1, 1);
+        }
+        if (actif("rejeu")) {
+            app.addAppEdge("REJEU", "collecte", 3000.0, 500.0, "REJEU", 1, 1);
+        }
+        if (actif("sat_cloud")) {
+            app.addAppEdge("FLOODC", "api_cloud", floodCloudMI, 500.0, "FLOODC", 1, 1);
+        }
+        if (actif("sybil")) {
+            app.addAppEdge("SYBIL", "analyse_ecg", (double) calculDonnees, 500.0, "SYBIL", 1, 1);
+        }
+        if (actif("acces")) {
+            app.addAppEdge("ACCES", "stockage_dossier", 1000.0, 500.0, "ACCES", 1, 1);
+        }
     }
 
-    // ------------------------------------------------------------------
-    // Export : resultats/resultats.csv et resultats/topologie_<scenario>.json
-    // ------------------------------------------------------------------
+    // =====================================================================
+    // export des mesures
+    // =====================================================================
     private static void exporterMesures() {
         try {
-            Double latence = TimeKeeper.getInstance().getLoopIdToCurrentAverage().get(boucle.getLoopId());
-            double latenceMoyenne = (latence == null) ? -1 : latence;
+            Double lat = TimeKeeper.getInstance().getLoopIdToCurrentAverage().get(boucle.getLoopId());
+            double latence = lat == null ? -1.0 : lat;
+            Double latA = TimeKeeper.getInstance().getLoopIdToCurrentAverage().get(boucleArchivage.getLoopId());
+            double latenceArchivage = latA == null ? -1.0 : latA;
 
-            double energie = 0, energieDetection = 0;
-            int bloques = 0, perdus = 0, inspectes = 0, retardes = 0;
+            double energie = 0.0;
+            double energieDetection = 0.0;
+            int bloques = 0, perdus = 0, inspectes = 0, retardes = 0, compromis = 0;
+            int legitInspectes = 0, legitBloques = 0;
+            Map<String, Integer> secu = new LinkedHashMap<>();
+            for (String k : METRIQUES_SECU) secu.put(k, 0);
+
             for (FogDevice d : fogDevices) {
                 energie += d.getEnergyConsumption();
-                if (d instanceof FogDeviceSecurise) {
-                    FogDeviceSecurise f = (FogDeviceSecurise) d;
-                    energieDetection += f.energieDetection();
-                    bloques += f.tuplesBloques;
-                    perdus += f.tuplesPerdus;
-                    inspectes += f.tuplesInspectes;
-                    retardes += f.tuplesRetardes;
+                if (d instanceof FogDeviceSecurise s) {
+                    energieDetection += s.energieDetection();
+                    bloques += s.tuplesBloques;
+                    perdus += s.tuplesPerdus;
+                    inspectes += s.tuplesInspectes;
+                    retardes += s.tuplesRetardes;
+                    legitInspectes += s.legitInspectes;
+                    legitBloques += s.legitBloques;
+                    if (s.compromis) compromis++;
+                    for (String k : METRIQUES_SECU) secu.merge(k, s.cnt.getOrDefault(k, 0), Integer::sum);
                 }
             }
             energie += energieDetection;
             double coutCloud = cloud.getTotalCost();
-            double usageReseau = NetworkUsageMonitor.getNetworkUsage() / Config.MAX_SIMULATION_TIME;
+            double usageReseau = NetworkUsageMonitor.getNetworkUsage() / (double) Config.MAX_SIMULATION_TIME;
+            double fpr = legitInspectes > 0 ? (double) legitBloques / legitInspectes : 0.0;
+
+            // toutes les mesures, dans l'ordre des colonnes du CSV
+            Map<String, Double> m = new LinkedHashMap<>();
+            m.put("latence_ms", latence);
+            m.put("energie_J", energie);
+            m.put("cout_cloud", coutCloud);
+            m.put("usage_reseau", usageReseau);
+            m.put("tuples_bloques", (double) bloques);
+            m.put("tuples_perdus", (double) perdus);
+            m.put("tuples_inspectes", (double) inspectes);
+            m.put("tuples_retardes", (double) retardes);
+            m.put("noeuds_compromis", (double) compromis);
+            for (String k : METRIQUES_SECU) m.put(k, (double) secu.get(k));
+            m.put("latence_archivage_ms", latenceArchivage);
+            m.put("fpr", fpr);
 
             File dossier = new File("resultats");
             dossier.mkdirs();
-            File fichier = new File(dossier, "resultats.csv");
-            boolean nouveau = !fichier.exists();
-
-            PrintWriter pw = new PrintWriter(new FileWriter(fichier, true));
+            File csv = new File(dossier, "resultats.csv");
+            boolean nouveau = !csv.exists();
+            PrintWriter pw = new PrintWriter(new FileWriter(csv, true));
             if (nouveau) {
-                pw.println("scenario;modes;patients;ecg_ms;calcul_donnees_MI;latence_ms;energie_J;cout_cloud;usage_reseau;tuples_bloques;tuples_perdus;tuples_inspectes;tuples_retardes");
+                pw.println("scenario;modes;patients;ecg_ms;calcul_donnees_MI;" + String.join(";", m.keySet()));
             }
-            pw.println(String.format(Locale.FRANCE, "%s;%s;%d;%.1f;%d;%.2f;%.2f;%.2f;%.2f;%d;%d;%d;%d",
-                    nomScenario, String.join("+", modes), nbServices * nbPatientsParService, ecgIntervalMs,
-                    calculDonnees, latenceMoyenne, energie, coutCloud, usageReseau, bloques, perdus, inspectes, retardes));
+            StringBuilder ligne = new StringBuilder(String.format(Locale.FRANCE, "%s;%s;%d;%.1f;%d",
+                    nomScenario, String.join("+", modes), nbServices * nbPatientsParService,
+                    ecgIntervalMs, calculDonnees));
+            for (Map.Entry<String, Double> e : m.entrySet()) {
+                ligne.append(";").append(formater(Locale.FRANCE, e.getKey(), e.getValue()));
+            }
+            pw.println(ligne);
             pw.close();
 
-            ecrireTopologie(new File(dossier, "topologie_" + nomScenario + ".json"),
-                    latenceMoyenne, energie, coutCloud, usageReseau, bloques, perdus);
+            ecrireTopologie(new File(dossier, "topologie_" + nomScenario + ".json"), m);
 
+            // lignes historiques (le serveur Node les lit)
             System.out.println("===== MESURES [" + nomScenario + "] =====");
-            System.out.println("Latence moyenne de la boucle (ms) : " + latenceMoyenne);
+            System.out.println("Latence moyenne de la boucle (ms) : " + latence);
             System.out.println("Energie totale (J)                : " + energie);
             System.out.println("Cout cloud                        : " + coutCloud);
             System.out.println("Usage reseau                      : " + usageReseau);
             System.out.println("Tuples bloques / perdus / retardes : " + bloques + " / " + perdus + " / " + retardes);
-            System.out.println("Ligne ajoutee dans " + fichier.getAbsolutePath());
+            // nouvelles mesures : une ligne "nom : valeur" chacune
+            for (Map.Entry<String, Double> e : m.entrySet()) {
+                if (e.getKey().equals("latence_ms") || e.getKey().equals("energie_J")
+                        || e.getKey().equals("cout_cloud") || e.getKey().equals("usage_reseau")
+                        || e.getKey().startsWith("tuples_")) continue;
+                System.out.println(String.format("%-34s: %s", e.getKey(), formater(Locale.US, e.getKey(), e.getValue())));
+            }
+            System.out.println("Ligne ajoutee dans " + csv.getAbsolutePath());
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    private static void ecrireTopologie(File f, double lat, double en, double cout, double res,
-                                        int bloques, int perdus) throws Exception {
+    private static String formater(Locale loc, String cle, double v) {
+        if (cle.equals("fpr")) return String.format(loc, "%.4f", v);
+        if (DECIMALES.contains(cle)) return String.format(loc, "%.2f", v);
+        return String.format(loc, "%d", (long) v);
+    }
+
+    private static void ecrireTopologie(File f, Map<String, Double> mesures) throws Exception {
         StringBuilder sb = new StringBuilder();
         sb.append("{\n");
         sb.append("  \"scenario\": \"").append(nomScenario).append("\",\n");
         sb.append("  \"modes\": [");
-        int i = 0;
-        for (String m : modes) sb.append(i++ > 0 ? ", " : "").append("\"").append(m).append("\"");
-        sb.append("],\n");
-        sb.append(String.format(Locale.US,
-                "  \"mesures\": {\"latence_ms\": %.2f, \"energie_J\": %.2f, \"cout_cloud\": %.2f, \"usage_reseau\": %.2f, \"tuples_bloques\": %d, \"tuples_perdus\": %d},\n",
-                lat, en, cout, res, bloques, perdus));
+        int k = 0;
+        for (String mode : modes) {
+            sb.append(k++ > 0 ? ", " : "").append("\"").append(mode).append("\"");
+        }
+        sb.append("],\n  \"mesures\": {");
+        int j = 0;
+        for (Map.Entry<String, Double> e : mesures.entrySet()) {
+            sb.append(j++ > 0 ? ", " : "").append("\"").append(e.getKey()).append("\": ")
+                    .append(formater(Locale.US, e.getKey(), e.getValue()));
+        }
+        sb.append("},\n");
 
-        Map<Integer, String> noms = new HashMap<Integer, String>();
+        Map<Integer, String> noms = new HashMap<>();
         for (FogDevice d : fogDevices) noms.put(d.getId(), d.getName());
 
         sb.append("  \"appareils\": [\n");
-        for (int k = 0; k < fogDevices.size(); k++) {
-            FogDevice d = fogDevices.get(k);
-            List<String> mods = (d instanceof FogDeviceSecurise)
-                    ? ((FogDeviceSecurise) d).modulesPlaces() : new ArrayList<String>();
+        for (int i = 0; i < fogDevices.size(); i++) {
+            FogDevice d = fogDevices.get(i);
+            List<String> modulesPlaces = new ArrayList<>();
             String parent = noms.containsKey(d.getParentId()) ? noms.get(d.getParentId()) : null;
-            int b = 0, p = 0, r = 0;
-            if (d instanceof FogDeviceSecurise) {
-                FogDeviceSecurise fs = (FogDeviceSecurise) d;
-                b = fs.tuplesBloques; p = fs.tuplesPerdus; r = fs.tuplesRecus;
+            int bl = 0, pe = 0, re = 0;
+            boolean comp = false, byz = false;
+            if (d instanceof FogDeviceSecurise s) {
+                modulesPlaces = s.modulesPlaces();
+                bl = s.tuplesBloques;
+                pe = s.tuplesPerdus;
+                re = s.tuplesRecus;
+                comp = s.compromis;
+                byz = s.byzantin;
             }
             sb.append(String.format(Locale.US,
-                    "    {\"nom\": \"%s\", \"niveau\": %d, \"mips\": %d, \"parent\": %s, \"latence_lien_ms\": %.1f, \"energie_J\": %.2f, \"modules\": %s, \"tuples_recus\": %d, \"tuples_bloques\": %d, \"tuples_perdus\": %d}%s\n",
+                    "    {\"nom\": \"%s\", \"niveau\": %d, \"mips\": %d, \"parent\": %s, \"latence_lien_ms\": %.1f, "
+                            + "\"energie_J\": %.2f, \"modules\": %s, \"tuples_recus\": %d, \"tuples_bloques\": %d, "
+                            + "\"tuples_perdus\": %d, \"compromis\": %b, \"byzantin\": %b}%s\n",
                     d.getName(), d.getLevel(), mipsParNoeud.get(d.getName()),
                     parent == null ? "null" : "\"" + parent + "\"",
                     latenceParNoeud.containsKey(d.getName()) ? latenceParNoeud.get(d.getName()) : 0.0,
-                    d.getEnergyConsumption(), json(mods), r, b, p, k < fogDevices.size() - 1 ? "," : ""));
+                    d.getEnergyConsumption(), json(modulesPlaces), re, bl, pe, comp, byz,
+                    i < fogDevices.size() - 1 ? "," : ""));
         }
         sb.append("  ],\n  \"capteurs\": [\n");
-        for (int k = 0; k < infoCapteurs.size(); k++) {
-            String[] c = infoCapteurs.get(k);
+        for (int i = 0; i < infoCapteurs.size(); i++) {
+            String[] c = infoCapteurs.get(i);
             boolean malveillant = !c[1].equals("ECG");
             sb.append(String.format(Locale.US,
                     "    {\"nom\": \"%s\", \"type\": \"%s\", \"appareil\": \"%s\", \"intervalle_ms\": %s, \"malveillant\": %b}%s\n",
-                    c[0], c[1], c[2], c[3], malveillant, k < infoCapteurs.size() - 1 ? "," : ""));
+                    c[0], c[1], c[2], c[3], malveillant, i < infoCapteurs.size() - 1 ? "," : ""));
         }
         sb.append("  ]\n}\n");
         PrintWriter pw = new PrintWriter(new FileWriter(f));
@@ -526,7 +642,290 @@ public class ScenarioBase {
 
     private static String json(List<String> l) {
         StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < l.size(); i++) sb.append(i > 0 ? ", " : "").append("\"").append(l.get(i)).append("\"");
+        for (int i = 0; i < l.size(); i++) {
+            sb.append(i > 0 ? ", " : "").append("\"").append(l.get(i)).append("\"");
+        }
         return sb.append("]").toString();
+    }
+
+    // =====================================================================
+    // noeud fog avec comportements de securite
+    // =====================================================================
+    static class FogDeviceSecurise extends FogDevice {
+        // ---- configuration du noeud
+        double probPerte = 0.0;
+        boolean detection = false;      // seuil individuel (par type de tuple)
+        boolean agrege = false;         // seuil agrege (tous types confondus)
+        boolean longue = false;         // seuil sur fenetre longue (low and slow)
+        boolean ecoute = false;         // noeud espionne (MITM)
+        boolean ecouteRadio = false;    // lien radio ecoute (sniffing)
+        boolean compromis = false;
+        boolean contagieux = false;     // sera compromis par propagation
+        boolean byzantin = false;       // renvoie parfois des resultats faux
+        boolean parentByzantin = false; // (wearable) son service est byzantin
+        double mips;
+        double busyPower;
+        double idlePower;
+        double tauxLegitime = 0.0;
+
+        // ---- compteurs generaux
+        int tuplesRecus = 0;
+        int tuplesPerdus = 0;
+        int tuplesBloques = 0;
+        int tuplesInspectes = 0;
+        int tuplesRetardes = 0;
+        int legitInspectes = 0;
+        int legitBloques = 0;
+        /** compteurs de securite (cles = METRIQUES_SECU) */
+        final Map<String, Integer> cnt = new HashMap<>();
+
+        // ---- etat interne
+        private final ArrayDeque<Double> arrivees = new ArrayDeque<>();
+        private final Set<Integer> retardes = new HashSet<>();
+        private final Random hasard = new Random(42L);
+        private final Random hasardF = new Random(7L);
+        private final Random hasardB = new Random(13L);
+        private final Map<String, Integer> compteurs = new HashMap<>();
+        private final Set<String> bannis = new HashSet<>();
+        private double debutFenetre = 0.0;
+        private final Map<String, Integer> compteursAgr = new HashMap<>();
+        private final Set<String> bannisAgr = new HashSet<>();
+        private double debutAgr = 0.0;
+        private final Map<String, Integer> compteursLong = new HashMap<>();
+        private final Set<String> bannisLong = new HashSet<>();
+        private double debutLong = 0.0;
+        private int erreursParent = 0;
+        private boolean parentExclu = false;
+
+        FogDeviceSecurise(String nom, FogDeviceCharacteristics c, AppModuleAllocationPolicy p, List<Storage> st,
+                          double schedulingInterval, double uplinkBandwidth, double downlinkBandwidth,
+                          double uplinkLatency, double ratePerMips) throws Exception {
+            super(nom, c, p, st, schedulingInterval, uplinkBandwidth, downlinkBandwidth, uplinkLatency, ratePerMips);
+        }
+
+        private void inc(String cle) {
+            cnt.merge(cle, 1, Integer::sum);
+        }
+
+        private void rejeter(SimEvent ev) {
+            send(ev.getSource(), CloudSim.getMinTimeBetweenEvents(), FogEvents.TUPLE_ACK);
+        }
+
+        /** Rejette le tuple et le compte comme bloque. Retourne toujours true. */
+        private boolean bloquer(SimEvent ev) {
+            tuplesBloques++;
+            rejeter(ev);
+            return true;
+        }
+
+        @Override
+        protected void processTupleArrival(SimEvent ev) {
+            Tuple t = (Tuple) ev.getData();
+
+            // tuple retarde par la saturation : traite tel quel a sa nouvelle arrivee
+            if (retardes.remove(t.getCloudletId())) {
+                super.processTupleArrival(ev);
+                return;
+            }
+            if (t.getDirection() != 3) {
+                tuplesRecus++;
+                if (securite(ev, t)) return;
+            }
+            if (saturation(ev, t)) return;
+            super.processTupleArrival(ev);
+        }
+
+        /** Applique attaques et defenses. Retourne true si le tuple est consomme (bloque, perdu, falsifie...). */
+        private boolean securite(SimEvent ev, Tuple t) {
+            String type = t.getTupleType();
+            String src = t.getSrcModuleName();
+            int dir = t.getDirection();
+            int niveau = getLevel();
+            double now = CloudSim.clock();
+
+            // ---------- Resilience : propagation laterale ----------
+            if (contagieux && !compromis && now >= propagationDelaiMs) {
+                compromis = true;
+                probPerte = probPerteCompromis;
+            }
+
+            // ---------- Confidentialite : MITM (noeud) et ecoute (lien radio) ----------
+            if (!chiffre()) {
+                if (ecoute && ("DONNEES".equals(type) || "ALERTE".equals(type))) inc("donnees_lisibles");
+                if (ecouteRadio && ("ECG".equals(type) || "ALERTE".equals(type))) inc("paquets_ecoutes");
+            }
+
+            // ---------- Authentification : Sybil (fausses identites, 1er noeud = service) ----------
+            if ("SYBIL".equals(type) && niveau == 2) {
+                if (identiteVerifiee()) {
+                    inc("sybil_bloques");
+                    tuplesInspectes++;
+                    return bloquer(ev);
+                }
+                inc("sybil_acceptes");
+            }
+
+            // ---------- Authentification : acces non autorise aux dossiers (1er noeud = hopital) ----------
+            if ("ACCES".equals(type) && niveau == 1) {
+                if (actif("rbac")) {
+                    inc("acces_refuses");
+                    tuplesInspectes++;
+                    return bloquer(ev);
+                }
+                inc("acces_accordes");
+            }
+
+            // ---------- Integrite : rejeu ----------
+            if ("REJEU".equals(type) && niveau == 3) {
+                if (actif("nonce")) {
+                    inc("rejeux_detectes");
+                    tuplesInspectes++;
+                    return bloquer(ev);
+                }
+                inc("rejeux_acceptes");
+            }
+
+            // ---------- Integrite : falsification des alertes (vers le wearable) ----------
+            if (niveau == 3 && "ALERTE".equals(type) && actif("falsification")
+                    && hasardF.nextDouble() < probFalsification) {
+                if (actif("hmac")) {
+                    inc("falsifications_detectees");
+                    tuplesInspectes++;
+                    return bloquer(ev);
+                }
+                if (hasardF.nextBoolean()) {
+                    inc("alertes_fausses");         // fausse alerte acceptee
+                } else {
+                    inc("alertes_manquees");        // alerte supprimee
+                    rejeter(ev);
+                    return true;
+                }
+            }
+
+            // ---------- Integrite : falsification des echantillons ECG ----------
+            if (niveau == 3 && "ECG".equals(type) && actif("falsification_ecg")
+                    && hasardF.nextDouble() < probFalsificationEcg) {
+                if (actif("hmac")) {
+                    inc("falsifications_detectees");
+                    tuplesInspectes++;
+                    return bloquer(ev);
+                }
+                inc("ecg_corrompus");
+            }
+
+            // ---------- Integrite : noeud byzantin (resultats faux sur ses alertes) ----------
+            if (niveau == 3 && parentByzantin && "ALERTE".equals(type) && !parentExclu
+                    && hasardB.nextDouble() < probByzantin) {
+                if (actif("validation")) {
+                    inc("byzantins_detectes");      // verification croisee : resultat faux rejete
+                    tuplesInspectes++;
+                    return bloquer(ev);
+                }
+                inc("resultats_faux");
+                if (actif("gestion_confiance") && ++erreursParent >= seuilConfiance) {
+                    parentExclu = true;             // score de confiance trop bas : on bascule sur un chemin fiable
+                    inc("noeuds_exclus");
+                }
+            }
+
+            // ---------- Disponibilite : seuil individuel (par type de tuple) ----------
+            if (detection && dir == 1 && t.getDestModuleName() != null) {
+                tuplesInspectes++;
+                boolean legit = SRC_LEGITIMES.contains(src);
+                if (legit) legitInspectes++;
+                if (now - debutFenetre >= detectionFenetreMs) {
+                    compteurs.clear();
+                    debutFenetre = now;
+                }
+                if (bannis.contains(src)) {
+                    if (legit) legitBloques++;
+                    return bloquer(ev);
+                }
+                int c = compteurs.merge(src, 1, Integer::sum);
+                double seuil = "collecte".equals(src) ? detectionSeuil * nbPatientsParService : detectionSeuil;
+                if (actif("seuil_adaptatif")) {
+                    seuil = Math.max(seuil, margeAdaptative * tauxLegitime * detectionFenetreMs / 1000.0);
+                }
+                if (c > seuil) {
+                    bannis.add(src);
+                    if (legit) legitBloques++;
+                    return bloquer(ev);
+                }
+            }
+
+            // ---------- Disponibilite : seuil agrege (debit total, tous types) ----------
+            if (agrege && dir == 1 && t.getDestModuleName() != null) {
+                tuplesInspectes++;
+                if (now - debutAgr >= detectionFenetreMs) {
+                    compteursAgr.clear();
+                    debutAgr = now;
+                }
+                if (bannisAgr.contains(src)) return bloquer(ev);
+                compteursAgr.merge(src, 1, Integer::sum);
+                int total = 0;
+                for (int v : compteursAgr.values()) total += v;
+                double seuilAgr = Math.max(detectionSeuil, margeAgrege * tauxLegitime * detectionFenetreMs / 1000.0);
+                if (total > seuilAgr && !SRC_LEGITIMES.contains(src)) {
+                    bannisAgr.add(src);
+                    return bloquer(ev);
+                }
+            }
+
+            // ---------- Disponibilite : seuil sur fenetre longue (low and slow) ----------
+            if (longue && dir == 1 && t.getDestModuleName() != null && !SRC_LEGITIMES.contains(src)) {
+                tuplesInspectes++;
+                if (now - debutLong >= fenetreLongueMs) {
+                    compteursLong.clear();
+                    debutLong = now;
+                }
+                if (bannisLong.contains(src)) return bloquer(ev);
+                int c = compteursLong.merge(src, 1, Integer::sum);
+                if (c > seuilLong) {
+                    bannisLong.add(src);
+                    return bloquer(ev);
+                }
+            }
+
+            // ---------- Resilience : noeud compromis (perte aleatoire) ----------
+            if (probPerte > 0.0 && hasard.nextDouble() < probPerte) {
+                tuplesPerdus++;
+                rejeter(ev);
+                return true;
+            }
+            return false;
+        }
+
+        /** Modele de saturation (file d'attente). Retourne true si le tuple est retarde. */
+        private boolean saturation(SimEvent ev, Tuple t) {
+            if (tauxLegitime > 0.0 && t.getDirection() == 1 && !"ECG_FAUX".equals(t.getTupleType())
+                    && appToModulesMap.containsKey(t.getAppId())
+                    && appToModulesMap.get(t.getAppId()).contains(t.getDestModuleName())) {
+                double now = CloudSim.clock();
+                arrivees.addLast(now);
+                while (!arrivees.isEmpty() && now - arrivees.peekFirst() > fenetreSaturationMs) {
+                    arrivees.removeFirst();
+                }
+                double capacite = Math.max(3.0, margeSaturation * tauxLegitime * fenetreSaturationMs / 1000.0);
+                int n = arrivees.size();
+                if (n > capacite) {
+                    double retard = Math.min(retardMaxMs, (n - capacite) / capacite * fenetreSaturationMs);
+                    retardes.add(t.getCloudletId());
+                    tuplesRetardes++;
+                    send(getId(), retard, FogEvents.TUPLE_ARRIVAL, t);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        List<String> modulesPlaces() {
+            List<String> res = new ArrayList<>();
+            for (List<String> l : appToModulesMap.values()) res.addAll(l);
+            return res;
+        }
+
+        double energieDetection() {
+            return (double) tuplesInspectes * detectionMI / mips * 1000.0 * (busyPower - idlePower);
+        }
     }
 }

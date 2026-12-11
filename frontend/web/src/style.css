@@ -70,3 +70,109 @@ code{display:block;font:10.5px ui-monospace,Consolas,monospace;color:#8ec5ff;bac
 .sep{margin:12px 0 4px;color:#fff;font-weight:700;border-left:3px solid var(--vio);padding-left:8px}.dim{color:var(--dim)}
 .ttag{display:inline-block;margin-right:7px;padding:0 6px;border-radius:5px;font-size:9.5px;font-weight:800;letter-spacing:.05em;color:#06101f}.ttag.SANS{background:var(--red)}.ttag.AVEC{background:var(--grn)}.ttag.REF{background:var(--blu)}
 @media(max-width:1250px){.app{grid-template-columns:270px minmax(0,1fr);height:auto}.term{grid-column:1/-1;height:300px}.phases{grid-template-columns:repeat(2,1fr)}.scenes.split{grid-template-columns:1fr}}
+/* ===== A COLLER A LA FIN DE web/src/style.css ===== */
+
+/* cartes d'attaque : une cellule par carte + choix de la defense */
+.cw{display:grid;gap:5px}
+.opts{display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 4px 36px}
+.opts button{all:unset;cursor:pointer;padding:3px 10px;border-radius:99px;font-size:11px;background:var(--p);border:1px solid var(--bd);color:var(--dim)}
+.opts button.on{border-color:var(--grn);color:var(--grn);background:#0b2a22}
+.opts button:disabled{opacity:.5;cursor:default}
+
+/* tuiles de mesures specifiques a l'attaque */
+.kpiwrap{display:grid;gap:10px}
+.kpis.extra{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.kpis.extra .kpi{border-bottom:1px solid var(--bd)}
+
+/* bandeaux d'etat dans le schema (MITM, falsification, byzantin...) */
+.chip{font-size:12.5px;font-weight:700}
+.chip.bad{fill:var(--red)}.chip.ok{fill:var(--grn)}.chip.def{fill:var(--blu)}.chip.warn{fill:var(--org)}
+/* =======================================================
+   NOUVEAU : Onglets Simulation / Architecture (dans le header)
+   ======================================================= */
+.tabs {
+    display: flex;
+    gap: 6px;
+    margin-left: 20px;
+    background: var(--p);
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px solid var(--bd);
+}
+.tabs button {
+    all: unset;
+    box-sizing: border-box;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--dim);
+    transition: .2s;
+}
+.tabs button:hover {
+    color: var(--tx);
+    background: var(--p2);
+}
+.tabs button.on {
+    background: var(--blu);
+    color: #fff;
+    box-shadow: 0 4px 12px #4f9dff44;
+}
+
+/* =======================================================
+   NOUVEAU : Pleine largeur pour la page Architecture
+   ======================================================= */
+.app:has(.archi) {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: auto minmax(0, 1fr) !important;
+}
+
+/* =======================================================
+   NOUVEAU : Panneau flottant Attaque -> Protection (dans la scène)
+   ======================================================= */
+.atk-def-panel {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: rgba(5, 10, 24, 0.85);
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--bd);
+    font-size: 12px;
+    color: var(--tx);
+    backdrop-filter: blur(6px);
+    z-index: 10;
+    min-width: 200px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+}
+.ad-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    line-height: 1.4;
+}
+.ad-atk {
+    color: #ff8a96;
+    font-weight: 700;
+    font-family: ui-monospace, monospace;
+}
+.ad-arrow {
+    color: var(--dim);
+}
+.ad-def {
+    font-weight: 700;
+}
+.ad-row.stopped .ad-def {
+    color: var(--grn);
+}
+.ad-row.active .ad-def {
+    color: var(--org);
+}
