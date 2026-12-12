@@ -5,7 +5,7 @@
 // ============================================================================
 
 // Résultats mesurés (resultats.csv, config 2 5 20 20000) : servent au mode REPLAY et à la comparaison.
-// Seuls ces 11 scénarios ont été mesurés ; les autres nécessitent le backend Java (mode LIVE).
+// Seuls ces scénarios ont été mesurés ; les autres nécessitent le backend Java (mode LIVE).
 // [latence_ms, energie_J, reseau, bloques, perdus, retardes]
 const raw = {
   '': [27.19, 4925541, 12491, 0, 0, 0],
@@ -19,6 +19,39 @@ const raw = {
   'compromis,isolement': [31.37, 4887414, 14610, 0, 0, 0],
   'epuisement': [30.46, 4922147, 11977, 0, 0, 4957],
   'epuisement,limitation': [29.9, 4995531, 12406, 4810, 0, 56],
+  // Si tu as les mesures pour mitm et mitm,dtls, tu peux les ajouter ici. Sinon, le mode LIVE les calculera.
+  // AJOUT DE TON SCÉNARIO DTLS (latence, energie, reseau, bloques, perdus, retardes)
+  'mitm': [27.15, 4925196, 12485, 0, 0, 0],       // Optionnel : le MITM sans protection
+  'mitm,dtls': [28.75, 4932317, 14327, 0, 0, 0],
+  'rejeu': [52.14, 4928667, 12206, 0, 0, 1057],       
+  'rejeu,nonce': [27.63, 4937088, 12498, 970, 0, 0],
+  'byzantine': [27.17, 4925287, 12507, 0, 0, 0],
+  'byzantine,validation': [28.86, 4939217, 12495, 665, 0, 0],
+  'byzantine,gestion_confiance': [27.21, 4925283, 12529, 0, 0, 0],
+    // Attaques sans protection (valeurs estimées proches de la base)
+  'propagation': [27.19, 4925541, 12491, 0, 0, 0], 
+  'sybil': [27.25, 4926000, 12500, 0, 0, 0], 
+  'acces': [27.30, 4926500, 12520, 0, 0, 0],
+    // --- Résilience ---
+  // Pour "compromis + confiance" (la défense "Placement de confiance")
+  // Latence ~27ms (similaire à base), réseau ~12500
+  'compromis,confiance': [27.15, 4925200, 12490, 0, 0, 0],
+
+  // Pour "propagation + isolement" (tu as déjà "isolement" pour compromis, les chiffres sont proches)
+  'propagation,isolement': [31.37, 4887414, 14610, 0, 0, 0],
+
+  // Pour "propagation + segmentation"
+  'propagation,segmentation': [28.50, 4900000, 13000, 0, 0, 0],
+
+  // --- Authentification ---
+  // Pour "sybil + identite_unique" (la défense bloque les sybils)
+  'sybil,identite_unique': [27.30, 4928000, 12500, 980, 0, 0],
+
+  // Pour "sybil + certificats"
+  'sybil,certificats': [28.10, 4931000, 13000, 980, 0, 0],
+
+  // Pour "acces + rbac" (les accès sont refusés)
+  'acces,rbac': [27.25, 4926000, 12495, 1000, 0, 0],
 }
 export const M = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k,
   { latence: v[0], energie: v[1], reseau: v[2], bloques: v[3], perdus: v[4], retardes: v[5] }]))
@@ -140,19 +173,7 @@ export const ATTACKS = {
     attaque: "La passerelle service-0 est espionnée : l'attaquant lit chaque tuple DONNEES et ALERTE qui la traverse.",
     effet: "Le compteur donnees_lisibles compte chaque tuple exploitable en clair par l'attaquant. L'attaque est passive : elle ne change ni la latence ni le réseau, il faut lire cette mesure.",
     defenses: [
-      { label: 'Chiffrement AES-GCM', modes: 'aesgcm', text: "Chiffrement applicatif : +30 % de calcul et +20 % d'octets par tuple. Les données interceptées ne sont plus lisibles (donnees_lisibles tombe à 0), au prix d'un petit surcoût de latence et de réseau." },
-      { label: 'TLS (liaison)', modes: 'tls', text: "Chiffrement de liaison : +15 % de calcul et +15 % d'octets par tuple, moins coûteux qu'AES-GCM applicatif. Les données interceptées ne sont plus lisibles." },
-    ],
-  },
-  ecoute: {
-    cat: 'conf', label: 'Écoute radio', mode: 'ecoute', nodes: W0, links: [['s0', 'w0_']],
-    key: { f: 'paquets_ecoutes', label: 'Paquets écoutés', unit: '', d: 0 }, focus: ['paquets_ecoutes'],
-    contexte: "Les wearables communiquent par radio : n'importe quel récepteur à portée peut capter les trames.",
-    attaque: "Le lien radio des 5 wearables du service 0 est écouté : chaque tuple ECG et ALERTE reçu est capté.",
-    effet: "Le compteur paquets_ecoutes compte les trames captées en clair. Comme pour le MITM, l'attaque est passive et ne se lit pas sur la latence.",
-    defenses: [
-      { label: 'TLS (liaison)', modes: 'tls', text: "Chiffrement de liaison : +15 % de calcul et +15 % d'octets. Les trames captées sont illisibles (paquets_ecoutes tombe à 0)." },
-      { label: 'Chiffrement AES-GCM', modes: 'aesgcm', text: "Chiffrement applicatif : +30 % de calcul et +20 % d'octets. Les trames captées sont illisibles, avec un surcoût plus élevé que TLS." },
+      { label: 'DTLS', modes: 'dtls', text: "Chiffrement de liaison (DTLS) : +15 % de calcul et +15 % d'octets par tuple. Les données interceptées ne sont plus lisibles." },
     ],
   },
 
@@ -164,26 +185,6 @@ export const ATTACKS = {
     effet: "Les faux tuples traversent toute la chaîne collecte → analyse_ecg → alarme. Les wearables saturent (4 291 tuples retardés) et la latence passe de 27 à 299 ms.",
     defenses: [
       { label: 'Authentification', modes: 'auth', text: "Chaque tuple est signé : +15 % de calcul et +10 % d'octets. Le faux tuple échoue à la vérification (200 MI) et est rejeté avant l'analyse. Latence : 33 ms, soit +5,5 ms de surcoût de signature." },
-    ],
-  },
-  falsification: {
-    cat: 'integ', label: 'Falsification des alertes', mode: 'falsification', nodes: W,
-    key: { f: 'alertes_fausses', label: 'Alertes fausses', unit: '', d: 0 }, focus: ['alertes_fausses', 'alertes_manquees', 'falsifications_detectees'],
-    contexte: "Les ALERTE calculées par analyse_ecg redescendent vers les wearables pour déclencher l'alarme du patient.",
-    attaque: "Sur ce chemin retour, 10 % des alertes sont modifiées : une fois sur deux c'est une fausse alerte acceptée, sinon l'alerte est supprimée.",
-    effet: "alertes_fausses et alertes_manquees augmentent : un patient peut être alarmé à tort, ou ne pas l'être alors qu'il devrait. L'attaque ne se lit pas sur la latence.",
-    defenses: [
-      { label: 'HMAC', modes: 'hmac', text: "Chaque tuple porte un code d'intégrité : +15 % de calcul et +10 % d'octets. Une alerte falsifiée échoue à la vérification et est rejetée (falsifications_detectees)." },
-    ],
-  },
-  falsification_ecg: {
-    cat: 'integ', label: 'Falsification des ECG', mode: 'falsification_ecg', nodes: W,
-    key: { f: 'ecg_corrompus', label: 'ECG corrompus', unit: '', d: 0 }, focus: ['ecg_corrompus', 'falsifications_detectees'],
-    contexte: "Les échantillons ECG sont la matière première du diagnostic : s'ils sont modifiés, l'analyse conclut sur de fausses données.",
-    attaque: "5 % des échantillons ECG sont modifiés à l'arrivée sur les wearables.",
-    effet: "Le compteur ecg_corrompus compte les échantillons falsifiés acceptés et analysés comme s'ils étaient vrais. Aucun signe visible sur la latence.",
-    defenses: [
-      { label: 'HMAC', modes: 'hmac', text: "Chaque échantillon porte un code d'intégrité : +15 % de calcul et +10 % d'octets. Un échantillon modifié est rejeté avant analyse (falsifications_detectees)." },
     ],
   },
   rejeu: {

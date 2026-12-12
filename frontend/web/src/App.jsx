@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { ATTACKS, CATS, LABELS, SEC_KEYS, UP, M, STEP_TITLES, replay } from './data'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-// clé d'un scénario = modes backend envoyés à ScenarioBase (di = index de défense, -1 = sans protection)
 const keyOf = (a, di) => { const A = ATTACKS[a]; return di >= 0 ? `${A.mode},${A.defenses[di].modes}` : A.mode }
 const num = (v) => typeof v === 'number' && !Number.isNaN(v)
 const NUM = '(-?[\\d.]+(?:E[+-]?\\d+)?)'
 
-// ---------- Topologie ----------
 const POS = { cloud: { x: 450, y: 45 }, hop: { x: 450, y: 135 }, s0: { x: 240, y: 235 }, s1: { x: 660, y: 235 } }
 for (let i = 0; i < 5; i++) { POS[`w0_${i}`] = { x: 100 + i * 70, y: 350 }; POS[`w1_${i}`] = { x: 520 + i * 70, y: 350 } }
 const LINKS = [['cloud', 'hop'], ['hop', 's0'], ['hop', 's1'],
@@ -76,7 +74,6 @@ function Topology({ A, D, vis, running }) {
   )
 }
 
-// ---------- Terminal ----------
 function Terminal({ lines }) {
   const ref = useRef(null)
   useEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight }, [lines])
@@ -88,7 +85,6 @@ function Terminal({ lines }) {
   )
 }
 
-// ---------- Composants du tableau de bord ----------
 const fmt = (v, d = 0) => (!num(v) ? '—' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: d }))
 const NAV = [['simulation', 'Simulation'], ['resultats', 'Résultats'], ['architecture', 'Architecture']]
 const Ico = ({ d }) => (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>)
@@ -125,23 +121,27 @@ export default function App() {
   const [forceReplay, setForceReplay] = useState(false)
   const useLive = backend && !forceReplay
   const cur = useRef({})
-  useEffect(() => { fetch('/api/health').then((r) => r.json()).then((j) => setBackend(!!j.ok)).catch(() => setBackend(false)) }, [])
+
+  useEffect(() => { 
+    fetch('/api/info')
+      .then((r) => r.json())
+      .then((j) => setBackend(!j.mock))
+      .catch(() => setBackend(false)) 
+  }, [])
 
   const results = { ...M, ...live }
 
-  // Lit une ligne imprimée par ScenarioBase et en extrait les mesures
   const push = (line, key, quiet) => {
     if (!quiet) setLines((l) => [...l, line])
     const p = cur.current[key]
     if (!p) return
     const set = (k, v) => { p.m[k] = v; if (!p.invalid) setLive((s) => ({ ...s, [key]: { ...M[key], ...p.m } })) }
     let m
-    // contrôle : le serveur a-t-il transmis exactement les modes demandés ?
     if ((m = line.match(/^Scenario : .*modes = \[(.*)\]/))) {
       const norm = (s) => s.split(',').map((x) => x.trim()).filter(Boolean).sort().join(',')
       if (norm(m[1]) !== norm(key)) {
         p.invalid = true
-        setWarn(`Le backend a reçu « ${norm(m[1]) || 'aucun mode'} » au lieu de « ${norm(key)} » : server.js supprime les « _ » des modes (regex [^a-z,]). Résultat ignoré. Pour les modes à underscore, remplace-la par [^a-z_,] ; sinon utilise les scénarios sans « _ ».`)
+        setWarn(`Le backend a reçu « ${norm(m[1]) || 'aucun mode'} » au lieu de « ${norm(key)} »`)
       }
       return
     }
@@ -154,15 +154,25 @@ export default function App() {
     }
     if ((m = line.match(new RegExp(`^([a-z_]+)\\s*: ${NUM}$`))) && m[1] in LABELS) { if (+m[2] >= 0) set(m[1], +m[2]) }
   }
+
   const feed = (key, quiet = false) => {
     cur.current[key] = { m: {}, invalid: false, done: false }
     if (useLive) {
       return new Promise((resolve) => {
-        const es = new EventSource(`/api/run?modes=${encodeURIComponent(key)}`)
-        es.onmessage = (e) => push(JSON.parse(e.data), key, quiet)
-        const end = () => { es.close(); if (cur.current[key]) cur.current[key].done = true; resolve() }
-        es.addEventListener('done', end)
-        es.onerror = end
+        fetch("/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ modes: key.split(',') })
+        })
+        .then(res => res.json())
+        .then(data => {
+          const es = new EventSource(`/api/stream/${data.id}`)
+          es.onmessage = (e) => push(JSON.parse(e.data), key, quiet)
+          const end = () => { es.close(); if (cur.current[key]) cur.current[key].done = true; resolve() }
+          es.addEventListener('done', end)
+          es.onerror = end
+        })
+        .catch(() => resolve())
       })
     }
     return (async () => { for (const l of replay(key)) { push(l, key, quiet); await sleep(220) } cur.current[key].done = true })()
@@ -171,7 +181,6 @@ export default function App() {
   async function runOne(a, d) {
     const key = keyOf(a, d)
     setAtk(a); setDi(d); setRunning(true); setLines([]); setPos(0); setWarn('')
-    // en live, la référence « base » est mesurée une fois avec le même backend
     if (useLive && !cur.current['']?.done) { setLines(['Mesure de la base de référence...']); await feed('', true); setLines([]) }
     const feeding = feed(key)
     const seq = d >= 0 ? [0, 1, 3] : [0, 1, 2]
@@ -300,7 +309,7 @@ export default function App() {
               <table><thead><tr><th>Catégorie</th><th>Attaque</th><th>Défenses</th></tr></thead><tbody>{Object.values(ATTACKS).map((a) => (<tr key={a.mode}><td>{CATS[a.cat]}</td><td>{a.label} <code>{a.mode}</code></td><td>{a.defenses.map((d) => d.label).join(' · ')}</td></tr>))}</tbody></table></div>
             <div className="card g-a3"><h2>Hypothèses du modèle</h2>
               <ul className="list cols">
-                <li>Chiffrement AES-GCM : +30 % de calcul, +20 % d'octets par tuple. TLS : +15 % de calcul, +15 % d'octets.</li>
+                <li>Chiffrement AES-GCM : +30 % de calcul, +20 % d'octets par tuple. TLS/DTLS : +15 % de calcul, +15 % d'octets.</li>
                 <li>Authentification, HMAC, certificats : +15 % de calcul, +10 % d'octets ; un tuple usurpé est rejeté après 200 MI de vérification.</li>
                 <li>Nonce +5 %, identité unique +5 %, RBAC +3 %, validation croisée +25 % de calcul sur analyse_ecg.</li>
                 <li>Détection : fenêtre de 200 ms, seuil de 60 tuples par source (×5 pour collecte), 2 MI par inspection. Seuil agrégé : marge ×1,5. Seuil adaptatif : marge ×2,5. Fenêtre longue : 1 000 ms, seuil de 120.</li>

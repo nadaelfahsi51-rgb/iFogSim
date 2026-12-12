@@ -1,9 +1,7 @@
 {
-  "cwd": "C:\\Users\\leno\\projets\\travail-binome\\backend",
+ "cwd": "C:\\Users\\hp\\Documents\\Projet_fog_computing\\iFogSim\\backend",
   "java": "java",
-  "argfile": "",
   "classpath": "bin;jars/*;jars/commons-math3-3.5/*",
   "args": ["2", "5", "20", "20000"],
-  "resetOnStart": true,
   "port": 3001
 }

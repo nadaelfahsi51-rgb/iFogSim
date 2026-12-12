@@ -60,7 +60,7 @@ import org.fog.utils.distribution.DeterministicDistribution;
  *
  * DEFENSES (modes)
  *   detection (seuil individuel), seuil_agrege, seuil_long, seuil_adaptatif, limitation, secours,
- *   archivage_local, aesgcm / chiffrement, tls, auth, hmac, nonce, validation, gestion_confiance,
+ *   archivage_local, aesgcm / chiffrement, tls, dtls, auth, hmac, nonce, validation, gestion_confiance,
  *   isolement, segmentation, identite_unique, certificats, rbac, confiance (placement)
  */
 public class ScenarioBase {
@@ -79,6 +79,8 @@ public class ScenarioBase {
     static double CHIFFR_SURCOUT_OCTETS = 0.2;
     static double TLS_SURCOUT_MI = 0.15;          // chiffrement de liaison
     static double TLS_SURCOUT_OCTETS = 0.15;
+    static double DTLS_SURCOUT_MI = 0.1;          // chiffrement de liaison
+    static double DTLS_SURCOUT_OCTETS = 0.1;
     static double AUTH_SURCOUT_MI = 0.15;         // auth / HMAC / certificats
     static double AUTH_SURCOUT_OCTETS = 0.1;
     static double AUTH_VERIF_MI = 200.0;
@@ -159,9 +161,9 @@ public class ScenarioBase {
         return actif("compromis") || actif("propagation");
     }
 
-    /** Les communications sont chiffrees (AES-GCM applicatif ou chiffrement de liaison). */
-    static boolean chiffre() {
-        return actif("chiffrement") || actif("aesgcm") || actif("tls");
+    /** Les communications sont chiffrees. */
+        static boolean chiffre() {
+        return actif("chiffrement") || actif("aesgcm") || actif("tls") || actif("dtls");
     }
 
     /** Les identites sont verifiees (identite unique ou certificats). */
@@ -408,9 +410,9 @@ public class ScenarioBase {
 
         double mi = 1.0;
         double octets = 1.0;
-        if (actif("chiffrement") || actif("aesgcm")) {
-            mi += CHIFFR_SURCOUT_MI;
-            octets += CHIFFR_SURCOUT_OCTETS;
+        if (actif("tls") || actif("dtls")) {
+            mi += TLS_SURCOUT_MI;
+            octets += TLS_SURCOUT_OCTETS;
         }
         if (actif("tls")) {
             mi += TLS_SURCOUT_MI;
