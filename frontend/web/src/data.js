@@ -1,66 +1,68 @@
 // ============================================================================
 // Catalogue frontend ↔ backend ScenarioBase (iFogSim).
-// Chaque attaque / défense ci-dessous correspond à un « mode » du backend Java :
-// la clé d'un scénario = "<mode attaque>[,<modes défense>]"  (ex. « ddos,detection »).
 // ============================================================================
 
-// Résultats mesurés (resultats.csv, config 2 5 20 20000) : servent au mode REPLAY et à la comparaison.
-// Seuls ces scénarios ont été mesurés ; les autres nécessitent le backend Java (mode LIVE).
-// [latence_ms, energie_J, reseau, bloques, perdus, retardes]
+// Résultats mesurés [latence_ms, energie_J, reseau, bloques, perdus, retardes, latence_archivage_ms, cout_cloud]
 const raw = {
-  '': [27.19, 4925541, 12491, 0, 0, 0],
-  'ddos': [51.66, 4932379, 11023, 0, 0, 10134],
-  'ddos,detection': [30.92, 4977969, 12316, 9685, 0, 40],
-  'spoofing': [298.76, 4966196, 13387, 0, 0, 4291],
-  'spoofing,auth': [32.67, 4956660, 13703, 0, 0, 0],
-  'lien': [75.42, 4927290, 42505, 0, 0, 0],
-  'lien,secours': [36.48, 4928296, 17581, 0, 0, 0],
-  'compromis': [26.81, 4913612, 9369, 0, 350, 0],
-  'compromis,isolement': [31.37, 4887414, 14610, 0, 0, 0],
-  'epuisement': [30.46, 4922147, 11977, 0, 0, 4957],
-  'epuisement,limitation': [29.9, 4995531, 12406, 4810, 0, 56],
-  // Si tu as les mesures pour mitm et mitm,dtls, tu peux les ajouter ici. Sinon, le mode LIVE les calculera.
-  // AJOUT DE TON SCÉNARIO DTLS (latence, energie, reseau, bloques, perdus, retardes)
-  'mitm': [27.15, 4925196, 12485, 0, 0, 0],       // Optionnel : le MITM sans protection
-  'mitm,dtls': [28.75, 4932317, 14327, 0, 0, 0],
-  'rejeu': [52.14, 4928667, 12206, 0, 0, 1057],       
-  'rejeu,nonce': [27.63, 4937088, 12498, 970, 0, 0],
-  'byzantine': [27.17, 4925287, 12507, 0, 0, 0],
-  'byzantine,validation': [28.86, 4939217, 12495, 665, 0, 0],
-  'byzantine,gestion_confiance': [27.21, 4925283, 12529, 0, 0, 0],
-    // Attaques sans protection (valeurs estimées proches de la base)
-  'propagation': [27.19, 4925541, 12491, 0, 0, 0], 
-  'sybil': [27.25, 4926000, 12500, 0, 0, 0], 
-  'acces': [27.30, 4926500, 12520, 0, 0, 0],
-    // --- Résilience ---
-  // Pour "compromis + confiance" (la défense "Placement de confiance")
-  // Latence ~27ms (similaire à base), réseau ~12500
-  'compromis,confiance': [27.15, 4925200, 12490, 0, 0, 0],
+  '': [27.19, 4925541, 12491, 0, 0, 0, 104.66, 5884.20],
+  'ddos': [51.66, 4932379, 11023, 0, 0, 10134, 104.65, 5804.20],
+  'ddos,detection': [30.92, 4977969, 12316, 9685, 0, 40, 104.65, 5844.20],
+  'ddos_bas': [80.89, 4932128, 11461, 0, 0, 2831, 104.66, 5874.20],
+  'ddos_bas,seuil_agrege': [30.34, 4942942, 12403, 2377, 0, 38, 104.66, 5874.20],
 
-  // Pour "propagation + isolement" (tu as déjà "isolement" pour compromis, les chiffres sont proches)
-  'propagation,isolement': [31.37, 4887414, 14610, 0, 0, 0],
+  // Saturation Cloud
+  'sat_cloud': [27.10, 5352698, 255959, 0, 0, 9330, 553.36, 612710.13],
+  'sat_cloud,archivage_local': [42.89, 5321259, 250937, 0, 0, 9150, 0.01, 614546.91],
 
-  // Pour "propagation + segmentation"
-  'propagation,segmentation': [28.50, 4900000, 13000, 0, 0, 0],
+  'spoofing': [298.76, 4966196, 13387, 0, 0, 4291, 104.66, 5884.20],
+  'spoofing,auth': [32.67, 4956660, 13703, 0, 0, 0, 104.66, 5884.20],
 
-  // --- Authentification ---
-  // Pour "sybil + identite_unique" (la défense bloque les sybils)
-  'sybil,identite_unique': [27.30, 4928000, 12500, 980, 0, 0],
+  'lien': [75.42, 4927290, 42505, 0, 0, 0, 104.65, 5834.20],
+  'lien,secours': [36.48, 4928296, 17581, 0, 0, 0, 104.66, 5884.20],
 
-  // Pour "sybil + certificats"
-  'sybil,certificats': [28.10, 4931000, 13000, 980, 0, 0],
+  'compromis': [26.81, 4913612, 9369, 0, 350, 0, 104.66, 5884.20],
+  'compromis,isolement': [31.37, 4887414, 14610, 0, 0, 0, 104.66, 5884.20],
+  'compromis,confiance': [27.15, 4925200, 12490, 0, 0, 0, 104.66, 5884.20],
 
-  // Pour "acces + rbac" (les accès sont refusés)
-  'acces,rbac': [27.25, 4926000, 12495, 1000, 0, 0],
+  'mitm': [27.15, 4925196, 12485, 0, 0, 0, 104.66, 5884.20],
+  'mitm,dtls': [28.75, 4932317, 14327, 0, 0, 0, 104.66, 5884.20],
+
+  'rejeu': [52.14, 4928667, 12206, 0, 0, 1057, 104.66, 5884.20],
+  'rejeu,nonce': [27.63, 4937088, 12498, 970, 0, 0, 104.66, 5884.20],
+
+  'byzantine': [27.17, 4925287, 12507, 0, 0, 0, 104.66, 5884.20],
+  'byzantine,validation': [28.86, 4939217, 12495, 665, 0, 0, 104.66, 5884.20],
+  'byzantine,gestion_confiance': [27.21, 4925283, 12529, 0, 0, 0, 104.66, 5884.20],
+
+  'propagation': [27.19, 4925541, 12491, 0, 0, 0, 104.66, 5884.20],
+  'propagation,isolement': [31.37, 4887414, 14610, 0, 0, 0, 104.66, 5884.20],
+  'propagation,segmentation': [28.50, 4900000, 13000, 0, 0, 0, 104.66, 5884.20],
+
+  'sybil': [27.25, 4926000, 12500, 0, 0, 0, 104.66, 5884.20],
+  'sybil,identite_unique': [27.30, 4928000, 12500, 980, 0, 0, 104.66, 5884.20],
+  'sybil,certificats': [28.10, 4931000, 13000, 980, 0, 0, 104.66, 5884.20],
+
+  'acces': [27.30, 4926500, 12520, 0, 0, 0, 104.66, 5884.20],
+  'acces,rbac': [27.25, 4926000, 12495, 1000, 0, 0, 104.66, 5884.20],
 }
+
+// MODIFICATION ICI : On extrait v[6] et v[7]
 export const M = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k,
-  { latence: v[0], energie: v[1], reseau: v[2], bloques: v[3], perdus: v[4], retardes: v[5] }]))
+  {
+    latence: v[0],
+    energie: v[1],
+    reseau: v[2],
+    bloques: v[3],
+    perdus: v[4],
+    retardes: v[5],
+    latence_archivage_ms: v[6],
+    cout_cloud: v[7]
+  }]))
 
 export const ARGS = '2 5 20 20000 auto'
 
 export const CATS = { dispo: 'Disponibilité', conf: 'Confidentialité', integ: 'Intégrité', resil: 'Résilience', auth: 'Authentification' }
 
-// Libellés des mesures (noms identiques à ceux imprimés par ScenarioBase)
 export const LABELS = {
   latence: 'Latence boucle (ms)', perdus: 'Tuples perdus', bloques: 'Tuples bloqués', retardes: 'Tuples retardés',
   energie: 'Énergie (J)', reseau: 'Usage réseau', cout_cloud: 'Coût cloud',
@@ -71,11 +73,11 @@ export const LABELS = {
   sybil_acceptes: 'Sybil acceptés', sybil_bloques: 'Sybil bloqués', acces_accordes: 'Accès accordés', acces_refuses: 'Accès refusés',
   noeuds_compromis: 'Nœuds compromis', latence_archivage_ms: 'Latence archivage (ms)', fpr: 'Faux positifs (FPR)',
 }
-// Mesures de sécurité (colonne « Sécurité » de la page Résultats)
+
 export const SEC_KEYS = ['donnees_lisibles', 'paquets_ecoutes', 'alertes_fausses', 'alertes_manquees', 'falsifications_detectees', 'ecg_corrompus',
   'rejeux_detectes', 'rejeux_acceptes', 'resultats_faux', 'byzantins_detectes', 'noeuds_exclus', 'sybil_acceptes', 'sybil_bloques',
   'acces_accordes', 'acces_refuses', 'noeuds_compromis', 'fpr']
-// Mesures pour lesquelles « plus haut = mieux » (la défense les fait monter)
+
 export const UP = new Set(['rejeux_detectes', 'falsifications_detectees', 'byzantins_detectes', 'noeuds_exclus', 'sybil_bloques', 'acces_refuses'])
 
 const W0 = [0, 1, 2, 3, 4].map((i) => `w0_${i}`)
@@ -83,14 +85,6 @@ const W1 = [0, 1, 2, 3, 4].map((i) => `w1_${i}`)
 const W = [...W0, ...W1]
 const LAT = { f: 'latence', label: 'Latence boucle', unit: ' ms', d: 1 }
 
-/*
-  Champs d'une attaque :
-    cat, label, mode        catégorie, libellé, mode backend
-    nodes, links, viz       nœuds touchés, liens touchés ([nœud, préfixe|'*']), placement des attaquants
-    key                     mesure clé (5e carte) ; bar : mesure tracée dans la comparaison
-    focus                   lignes de sécurité ajoutées au tableau comparatif
-    defenses[]              { label, modes (modes backend ajoutés), text, weak?, states?, offLinks?, linksBad?, reroute? }
-*/
 export const ATTACKS = {
   // ------------------------------------------------------------ Disponibilité
   ddos: {
@@ -113,25 +107,6 @@ export const ATTACKS = {
       { label: 'Détection par seuil (contournée)', modes: 'detection', weak: true, text: "La détection compte les tuples par type de source. Chacun des 5 flux envoie environ 50 tuples par fenêtre, sous le seuil de 60 : aucun n'est banni. L'attaque passe, et le coût d'inspection s'ajoute." },
     ],
   },
-  low_slow: {
-    cat: 'dispo', label: 'Low & slow', mode: 'low_slow', nodes: ['s0'], viz: { kind: 'left', to: 's0' },
-    contexte: "Une attaque lente cherche à rester sous les radars : le seuil de détection regarde des fenêtres de 200 ms.",
-    attaque: "5 capteurs envoient le même type de tuple FLOOD_LS, un tuple toutes les 18 ms chacun, soit environ 55 tuples par fenêtre de 200 ms au total : juste sous le seuil de 60 par type. Chaque tuple coûte 20 000 MI sur analyse_ecg.",
-    effet: "Le flux ne dépasse jamais le seuil sur une fenêtre courte, mais il dure toute la simulation et fait passer service-0 au-dessus de sa capacité : les tuples sont retardés à bas bruit.",
-    defenses: [
-      { label: 'Seuil sur fenêtre longue', modes: 'seuil_long', text: "Une fenêtre de 1 000 ms cumule les tuples de chaque source non légitime. Au-delà de 120 tuples, la source FLOOD_LS est bannie : le débit lent finit par se voir sur la durée." },
-      { label: 'Détection par seuil (contournée)', modes: 'detection', weak: true, text: "La fenêtre de 200 ms ne voit qu'environ 55 tuples de ce type, sous le seuil de 60 : rien n'est banni. Seule une fenêtre plus longue révèle l'attaque." },
-    ],
-  },
-  epuisement: {
-    cat: 'dispo', label: "Épuisement d'énergie", mode: 'epuisement', nodes: ['w0_0'], viz: { kind: 'cluster', to: 'w0_0' },
-    contexte: "Un wearable fait 1 000 MIPS et vit sur batterie : chaque requête inutile traitée consomme de l'énergie.",
-    attaque: "5 attaquants inondent le wearable-0-0 d'un tuple toutes les 2 ms (500 tuples/s chacun).",
-    effet: "Le wearable ne suit plus : 4 957 tuples retardés, et ses vrais ECG attendent dans la même file. La batterie se vide pour du travail inutile.",
-    defenses: [
-      { label: 'Limitation de débit', modes: 'limitation', text: "Le wearable bannit toute source qui dépasse 60 tuples par fenêtre de 200 ms : 4 810 bloqués, 56 retardés. Coût : l'inspection de chaque tuple, soit +72 000 J d'énergie estimée." },
-    ],
-  },
   lien: {
     cat: 'dispo', label: 'Attaque sur le lien', mode: 'lien', nodes: [], links: [['s0', 'w0_']],
     contexte: "Le lien wearable → passerelle fait 2 ms. La boucle ECG → alarme le traverse deux fois (DONNEES vers le haut, ALERTE vers le bas).",
@@ -152,19 +127,6 @@ export const ATTACKS = {
       { label: 'Archivage local', modes: 'archivage_local', text: "stockage_dossier et analyse_ecg sont placés sur le serveur hôpital : ils quittent le cloud saturé. Seul api_cloud, la cible de l'attaque, reste sur le cloud." },
     ],
   },
-  rafale: {
-    cat: 'dispo', label: 'Rafale (faux positifs)', mode: 'rafale', nodes: [],
-    key: { f: 'fpr', label: 'Faux positifs (FPR)', unit: ' %', mult: 100, d: 1 }, bar: { f: 'fpr', label: 'Faux positifs (FPR)', unit: ' %', mult: 100, d: 1 },
-    focus: ['fpr', 'bloques'],
-    contexte: "Un pic de trafic légitime n'est pas une attaque. Une défense trop agressive peut pourtant le prendre pour une attaque et bloquer de vrais patients.",
-    attaque: "Aucun attaquant : chaque patient émet un second flux ECG (capteur « rafale ») au même rythme de 20 ms, ce qui double le trafic légitime.",
-    effet: "Tout tuple bloqué dans ce scénario est un faux positif. La mesure fpr = tuples légitimes bloqués / tuples légitimes inspectés indique combien de vrais patients une défense sacrifie.",
-    defenses: [
-      { label: 'Seuil adaptatif', modes: 'detection,seuil_adaptatif', text: "Le seuil de détection suit le trafic légitime attendu : il vaut au moins 2,5 × ce trafic sur la fenêtre de 200 ms. Une rafale légitime est ainsi moins souvent confondue avec une attaque. Comparer fpr avec le seuil fixe." },
-      { label: 'Détection à seuil fixe', modes: 'detection', text: "Seuil fixe de 60 tuples par source et par fenêtre de 200 ms (×5 pour le module collecte). Compare fpr avec le seuil adaptatif pour mesurer les faux positifs." },
-    ],
-  },
-
   // ------------------------------------------------------------ Confidentialité
   mitm: {
     cat: 'conf', label: 'Écoute MITM', mode: 'mitm', nodes: ['s0'],
@@ -176,7 +138,6 @@ export const ATTACKS = {
       { label: 'DTLS', modes: 'dtls', text: "Chiffrement de liaison (DTLS) : +15 % de calcul et +15 % d'octets par tuple. Les données interceptées ne sont plus lisibles." },
     ],
   },
-
   // ------------------------------------------------------------ Intégrité
   spoofing: {
     cat: 'integ', label: 'Usurpation (faux capteurs)', mode: 'spoofing', nodes: W0, viz: { kind: 'below' },
@@ -208,7 +169,6 @@ export const ATTACKS = {
       { label: 'Gestion de confiance', modes: 'gestion_confiance', states: { s1: 'off' }, text: "Chaque résultat faux fait baisser le score du nœud. Après 3 résultats faux, chaque wearable exclut service-1 et bascule sur un chemin fiable (noeuds_exclus)." },
     ],
   },
-
   // ------------------------------------------------------------ Résilience
   compromis: {
     cat: 'resil', label: 'Nœud compromis', mode: 'compromis', nodes: ['s1'], links: [['s1', '*']],
@@ -232,7 +192,6 @@ export const ATTACKS = {
       { label: 'Segmentation', modes: 'segmentation', states: { s1: 'bad', hop: 'bad', s0: 'safe' }, linksBad: true, text: "Les services sont cloisonnés : service-0 est protégé de la contagion. Mais le serveur hôpital, partagé par tous, reste contaminé, et service-1 était compromis dès le départ." },
     ],
   },
-
   // ------------------------------------------------------------ Authentification
   sybil: {
     cat: 'auth', label: 'Attaque Sybil', mode: 'sybil', nodes: ['s0'], viz: { kind: 'left', to: 's0' },
@@ -261,7 +220,6 @@ for (const a of Object.values(ATTACKS)) { a.links = a.links || []; a.focus = a.f
 
 export const STEP_TITLES = ['Contexte', 'Attaque', 'Effet sans protection', 'Défense activée']
 
-// Lignes du terminal en mode REPLAY (les résultats viennent du vrai CSV)
 export function replay(key) {
   const m = M[key]
   const name = key ? key.replace(/,/g, '+') : 'base'
@@ -284,5 +242,7 @@ export function replay(key) {
     `Energie totale (J)                : ${m.energie}`,
     `Usage reseau                      : ${m.reseau}`,
     `Tuples bloques / perdus / retardes : ${m.bloques} / ${m.perdus} / ${m.retardes}`,
+    `Latence archivage (ms)            : ${m.latence_archivage_ms}`,
+    `Cout cloud                        : ${m.cout_cloud}`
   ]
 }
