@@ -1,2 +1,9 @@
 scenario;modes;patients;ecg_ms;calcul_donnees_MI;latence_ms;energie_J;cout_cloud;usage_reseau;tuples_bloques;tuples_perdus;tuples_inspectes;tuples_retardes;noeuds_compromis;donnees_lisibles;paquets_ecoutes;alertes_fausses;alertes_manquees;falsifications_detectees;ecg_corrompus;rejeux_detectes;rejeux_acceptes;resultats_faux;byzantins_detectes;noeuds_exclus;sybil_acceptes;sybil_bloques;acces_accordes;acces_refuses;latence_archivage_ms;fpr
-demo_23_ddos+detection;ddos+detection;10;5,0;20000;230,63;5559246,80;832311,20;198702,50;9685;0;13252;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0,01;0,0000
+base;;10;20,0;20000;27,32;4925277,19;5884,20;12451,00;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;104,66;0,0000
+ddos_bas+seuil_agrege;ddos_bas+seuil_agrege;10;20,0;20000;30,34;4942942,00;5874,20;12403,50;2377;0;3490;38;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;104,66;0,0000
+low_slow;low_slow;10;20,0;20000;61,05;4932947,84;5884,20;12440,50;0;0;0;914;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;104,66;0,0000
+low_slow+seuil_long;low_slow+seuil_long;10;20,0;20000;31,81;4929771,55;5884,20;12446,50;420;0;540;177;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;104,66;0,0000
+sat_cloud;sat_cloud;10;20,0;20000;27,10;5352698,05;612710,13;255959,50;0;0;0;9330;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;553,36;0,0000
+sat_cloud+archivage_local;sat_cloud+archivage_local;10;20,0;20000;42,89;5321259,01;614546,91;250937,00;0;0;0;9150;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0,01;0,0000
+rafale;rafale;10;20,0;20000;54,80;5004769,11;5884,20;15043,00;0;0;0;2907;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;104,66;0,0000
+rafale+detection+seuil_adaptatif;rafale+detection+seuil_adaptatif;10;20,0;20000;53,86;5013470,54;5884,20;14994,00;0;0;1914;2782;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;104,66;0,0000
